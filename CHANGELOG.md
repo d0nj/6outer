@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.4](https://github.com/d0nj/6outer/compare/v0.6.3...v0.6.4) (2026-12-13)
+
+
+### Performance Improvements
+
+* **docker:** slim runner image 348MB -&gt; 196MB ([b89287c](https://github.com/d0nj/6outer/commit/b89287c5406caed6d6535dd954b3a9b0fffd9ac9))
+
 ## [0.6.3](https://github.com/d0nj/6outer/compare/v0.6.2...v0.6.3) (2026-12-13)
 
 
