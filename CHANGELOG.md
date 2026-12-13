@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.3](https://github.com/d0nj/6outer/compare/v0.6.2...v0.6.3) (2026-12-13)
+
+
+### Features
+
+* **ui:** 6outer redesign — charcoal/ivory/orange, Archivo, Portal posture ([646029a](https://github.com/d0nj/6outer/commit/646029a328944eb729a016b2021d32601a845cf7))
+
 ## [0.6.2](https://github.com/d0nj/6outer/compare/v0.6.1...v0.6.2) (2026-12-13)
 
 
