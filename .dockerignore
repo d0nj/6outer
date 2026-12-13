@@ -25,6 +25,18 @@ logs
 .env.test.local
 .env.production.local
 
+# Generated local artifacts and non-runtime roots
+.next-cli-build
+.codegraph
+.ruff_cache
+.slim
+.github
+cli
+tests
+docs
+skills
+.env.production
+
 # Debug logs
 npm-debug.log*
 yarn-debug.log*
