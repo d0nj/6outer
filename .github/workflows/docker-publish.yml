@@ -2,22 +2,14 @@ name: Build and Push Docker Image
 
 on:
   push:
+    branches:
+      - master
     tags:
-      - "v*"
+      - "v*.*.*"
   workflow_dispatch:
-    inputs:
-      release_tag:
-        description: "Existing vX.Y.Z tag to publish; leave empty to build the selected branch"
-        required: false
-        type: string
-      promote_latest:
-        description: "Promote this republish to latest"
-        required: false
-        default: false
-        type: boolean
 
 concurrency:
-  group: docker-publish-${{ github.repository }}
+  group: docker-publish-${{ github.ref }}
   cancel-in-progress: false
 
 permissions:
@@ -33,41 +25,50 @@ jobs:
       packages: write
 
     steps:
-      - name: Check out release source
+      - name: Check out source
         uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.release_tag || github.ref }}
           fetch-depth: 1
 
-      - name: Validate tag and package versions
-        id: release
+      - name: Determine build mode and image tag
+        id: meta
         env:
-          RELEASE_TAG_INPUT: ${{ inputs.release_tag }}
-          RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
           REF_TYPE: ${{ github.ref_type }}
-          REPOSITORY: ${{ github.repository }}
-          PROMOTE_LATEST_INPUT: ${{ inputs.promote_latest && 'true' || 'false' }}
+          REF_NAME: ${{ github.ref_name }}
+          HEAD_SHA: ${{ github.sha }}
         run: |
           node <<'NODE'
           const fs = require("fs");
-          const { execFileSync } = require("child_process");
-          const tag = process.env.RELEASE_TAG_INPUT || process.env.RELEASE_TAG;
-          const refType = process.env.REF_TYPE || "tag";
           const rootVersion = require("./package.json").version;
           const cliVersion = require("./cli/package.json").version;
-          const match = /^v(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$/.exec(tag || "");
-          if (!match) {
-            console.error(`Expected a Docker-safe semver tag like v0.5.120, got ${tag || "<empty>"}`);
-            process.exit(1);
+          const refType = process.env.REF_TYPE;
+          const refName = process.env.REF_NAME || "";
+          const commit = process.env.HEAD_SHA;
+          let mode;
+          let version;
+          let imageTag;
+          let promoteLatest;
+          if (refType === "tag") {
+            const match = /^v(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$/.exec(refName);
+            if (!match) {
+              console.error(`Expected a Docker-safe semver tag like v0.5.120, got ${refName || "<empty>"}`);
+              process.exit(1);
+            }
+            version = match[1];
+            if (rootVersion !== version || cliVersion !== version) {
+              console.error(`Version mismatch: tag=${version} package.json=${rootVersion} cli/package.json=${cliVersion}`);
+              process.exit(1);
+            }
+            mode = "release";
+            imageTag = version;
+            promoteLatest = "false";
+          } else {
+            mode = "continuous";
+            version = rootVersion;
+            imageTag = `sha-${commit}`;
+            promoteLatest = "true";
           }
-          const version = match[1];
-          if (rootVersion !== version || cliVersion !== version) {
-            console.error(`Version mismatch: tag=${version} package.json=${rootVersion} cli/package.json=${cliVersion}`);
-            process.exit(1);
-          }
-          const commit = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
-          const promoteLatest = refType === "tag" || process.env.PROMOTE_LATEST_INPUT === "true";
-          fs.appendFileSync(process.env.GITHUB_OUTPUT, `version=${version}\ncommit=${commit}\npromote_latest=${promoteLatest}\n`);
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, `mode=${mode}\nversion=${version}\nimage_tag=${imageTag}\ncommit=${commit}\npromote_latest=${promoteLatest}\n`);
           NODE
 
       - name: Set up Docker Buildx
@@ -87,27 +88,22 @@ jobs:
           context: .
           platforms: linux/amd64
           push: true
-          tags: ghcr.io/${{ github.repository }}:${{ steps.release.outputs.version }}
+          tags: ghcr.io/${{ github.repository }}:${{ steps.meta.outputs.image_tag }}
           build-args: |
-            APP_VERSION=${{ steps.release.outputs.version }}
+            APP_VERSION=${{ steps.meta.outputs.version }}
             ALPINE_MIRROR=${{ vars.ALPINE_MIRROR || 'dl-cdn.alpinelinux.org' }}
             NPM_REGISTRY=${{ vars.NPM_REGISTRY || 'https://registry.npmjs.org/' }}
+          labels: |
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
           cache-from: type=gha,scope=9router-amd64
           cache-to: type=gha,mode=max,scope=9router-amd64
           provenance: false
           sbom: false
 
-      - name: Promote verified image to latest
-        if: steps.release.outputs.promote_latest == 'true'
-        run: |
-          set -euo pipefail
-          docker buildx imagetools create \
-            --tag ghcr.io/${{ github.repository }}:latest \
-            ghcr.io/${{ github.repository }}:${{ steps.release.outputs.version }}
-
       - name: Smoke test published image
         env:
-          IMAGE: ghcr.io/${{ github.repository }}:${{ steps.release.outputs.version }}
+          IMAGE: ghcr.io/${{ github.repository }}:${{ steps.meta.outputs.image_tag }}
         run: |
           set -Eeuo pipefail
           container="9router-smoke-${GITHUB_RUN_ID}"
@@ -123,9 +119,23 @@ jobs:
           docker logs "$container" || true
           exit 1
 
+      - name: Promote verified image to latest
+        if: steps.meta.outputs.mode == 'continuous'
+        env:
+          IMAGE: ghcr.io/${{ github.repository }}:${{ steps.meta.outputs.image_tag }}
+        run: |
+          set -euo pipefail
+          docker buildx imagetools create \
+            --tag ghcr.io/${{ github.repository }}:latest \
+            "$IMAGE"
+
       - name: Publish summary
         env:
-          IMAGE: ghcr.io/${{ github.repository }}:${{ steps.release.outputs.version }}
+          IMAGE: ghcr.io/${{ github.repository }}:${{ steps.meta.outputs.image_tag }}
+          MODE: ${{ steps.meta.outputs.mode }}
         run: |
           echo "### Published image" >> "$GITHUB_STEP_SUMMARY"
-          echo "- \`$IMAGE\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- \`$IMAGE\` (mode: \`$MODE\`)" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$MODE" = "continuous" ]; then
+            echo "- Promoted \`ghcr.io/${{ github.repository }}:latest\` after smoke test" >> "$GITHUB_STEP_SUMMARY"
+          fi
