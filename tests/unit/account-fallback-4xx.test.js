@@ -56,4 +56,18 @@ describe("checkFallbackError — request-scoped vs account-scoped failures", () 
     expect(result.shouldFallback).toBe(true);
     expect(result.cooldownMs).toBeGreaterThan(0);
   });
+
+  it.each([
+    "subscription_sharing_usage_limit_exceeded",
+    "subscription_sharing_workplace_individual_usage_limit_exceeded",
+  ])("locks chatgpt sharing-limit accounts for 1h: %s", (code) => {
+    const body = JSON.stringify({ error: { message: "The ChatGPT user has reached their Subscription Sharing usage limit.", type: "rate_limit_error", code } });
+
+    const result = checkFallbackError(429, body, 0, "chatgpt");
+    expect(result.shouldFallback).toBe(true);
+    expect(result.cooldownMs).toBe(60 * 60 * 1000);
+
+    const otherProvider = checkFallbackError(429, body, 0, "codex");
+    expect(otherProvider.cooldownMs).toBe(2000);
+  });
 });

@@ -59,6 +59,8 @@ const COOLDOWN = {
 export const ERROR_RULES = [
   // --- Text-based rules (checked first, order = priority) ---
   { provider: "codex", text: "model is not supported when using codex with a chatgpt account", cooldownMs: MAX_RATE_LIMIT_COOLDOWN_MS },
+  { provider: "chatgpt", text: "subscription_sharing_usage_limit_exceeded", cooldownMs: 60 * 60 * 1000 },
+  { provider: "chatgpt", text: "subscription_sharing_workplace_individual_usage_limit_exceeded", cooldownMs: 60 * 60 * 1000 },
   // Intl gateway blocks affect the account/IP, so let the connection back off.
   { provider: "codebuddy-intl", text: "request illegal", backoff: true },
   { provider: "codebuddy-intl", text: "conversation id missing", backoff: true },
