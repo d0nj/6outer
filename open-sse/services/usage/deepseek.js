@@ -4,9 +4,7 @@
  */
 
 import { proxyAwareFetch } from "../../utils/proxyFetch.js";
-import { toFiniteNumber } from "./shared.js";
-
-const BALANCE_URL = "https://api.deepseek.com/user/balance";
+import { toFiniteNumber, U } from "./shared.js";
 
 function parseBalanceInfos(data) {
   const list = Array.isArray(data?.balance_infos) ? data.balance_infos : [];
@@ -47,7 +45,7 @@ export async function getDeepseekUsage(apiKey = null, proxyOptions = null) {
 
   try {
     const response = await proxyAwareFetch(
-      BALANCE_URL,
+      U("deepseek").url,
       {
         method: "GET",
         headers: {

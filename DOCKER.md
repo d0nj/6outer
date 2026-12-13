@@ -134,7 +134,7 @@ docker build \
 
 Workflow: `.github/workflows/docker-publish.yml`. Docker images are published only on version tag pushes (`vX.Y.Z`). It validates that the tag (without the leading `v`) equals both `package.json` and `cli/package.json` versions, builds `linux/amd64`, pushes `ghcr.io/d0nj/6outer:X.Y.Z`, and smoke-tests it against `/api/health`.
 
-Everyday pushes to `master` run only `.github/workflows/ci.yml` (lint + unit tests) — no image build or publish. `:latest` is pinned by hand after a release passes smoke tests; it is never moved automatically by a per-push build.
+Everyday pushes to `master` run only `.github/workflows/ci.yml` (lint + unit tests) — no image build or publish. After a release image passes smoke tests the workflow also promotes `ghcr.io/d0nj/6outer:latest` to it, so `:latest` always equals the newest release. It is never moved automatically by a per-push build.
 
 Version tags are created by Release Please when a release PR is merged (see `.github/workflows/release.yml`). The `v` prefix is used only for the git tag; image tags omit it. The workflow rejects SemVer build metadata such as `v1.2.3+build.7` because the `+` form is not a valid Docker image tag.
 

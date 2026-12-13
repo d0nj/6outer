@@ -25,6 +25,8 @@
 import { createHash } from "crypto";
 
 import { proxyAwareFetch } from "../utils/proxyFetch.js";
+import { MODEL_CATALOG_TTL_MS } from "../config/runtimeConfig.js";
+import { createCatalogCache } from "./modelCatalog.js";
 import { buildCosyHeaders } from "../shared/qoder/cosy.js";
 import {
   QODER_IDE_VERSION,
@@ -37,7 +39,6 @@ import {
 } from "../shared/qoder/constants.js";
 
 const FETCH_TIMEOUT_MS = 15_000;
-const CACHE_TTL_MS = 60 * 60 * 1000; // 1h, same as the Kiro catalog
 
 const PAT_PREFIX = "pt-";
 
@@ -53,15 +54,8 @@ export function isQoderPat(token) {
 /** @type {Map<string, { accessToken: string, userId: string, expiresAt: number }>} */
 const patJobCache = new Map();
 
-/** @type {Map<string, { expiresAt: number, models: any[], rawConfigs: Map<string, object>, fetched: boolean }>} */
-const catalogCache = new Map();
+const catalogCache = createCatalogCache(MODEL_CATALOG_TTL_MS.qoder);
 
-/**
- * In-flight fetch promises keyed by cacheKey. Concurrent first-time
- * callers (parallel chat windows) all observe the same Promise so we
- * fan-out exactly one upstream request per credential per miss.
- * @type {Map<string, Promise<{ expiresAt: number, models: any[], rawConfigs: Map<string, object>, fetched: boolean } | null>>}
- */
 const inflight = new Map();
 
 /**
@@ -315,10 +309,9 @@ export async function resolveQoderModels(credentials, options = {}) {
   }
 
   const key = cacheKey(resolved);
-  const now = Date.now();
   if (!options.forceRefresh) {
     const cached = catalogCache.get(key);
-    if (cached && cached.expiresAt > now) {
+    if (cached) {
       return cached;
     }
   }
@@ -334,7 +327,6 @@ export async function resolveQoderModels(credentials, options = {}) {
     const fetched = await fetchQoderCatalogRaw(resolved, options.signal, options.proxyOptions, region);
     if (!fetched) return null;
     const entry = {
-      expiresAt: Date.now() + CACHE_TTL_MS,
       models: fetched.models,
       rawConfigs: fetched.rawConfigs,
       fetched: true,

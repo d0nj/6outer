@@ -1,7 +1,7 @@
 import { BaseExecutor } from "./base.js";
 import { randomUUID } from "node:crypto";
 import { PROVIDERS, PROVIDER_OAUTH } from "../config/providers.js";
-import { ANTHROPIC_API_VERSION, OPENAI_COMPAT_BASE, ANTHROPIC_COMPAT_BASE, mergeAnthropicBeta } from "../providers/shared.js";
+import { ANTHROPIC_API_VERSION, OPENAI_COMPAT_BASE, ANTHROPIC_COMPAT_BASE, mergeAnthropicBeta, codebuddyHeaders } from "../providers/shared.js";
 import { resolveOpenAICompatibleApiType } from "../services/provider.js";
 import { OAUTH_ENDPOINTS, buildKimiHeaders, NOUS_ATTRIBUTION } from "../config/appConstants.js";
 import { buildClineHeaders } from "../shared/clineAuth.js";
@@ -67,14 +67,7 @@ const HEADER_HOOKS = {
   // from an official client" — the request never reaches the model.
   // The same request WITH these headers passes channel verification and gets
   // as far as the real rate limiter (429 / 6004).
-  codebuddyHeaders: (h) => {
-    // Same shapes upstream's plugin sends: 32-hex request ids, dashed conversation id.
-    const requestId = randomUUID().replace(/-/g, "");
-    h["X-Request-ID"] = requestId;
-    h["X-Conversation-ID"] = randomUUID();
-    h["X-Conversation-Request-ID"] = requestId;
-    h["X-Conversation-Message-ID"] = requestId;
-  },
+  codebuddyHeaders: (h) => codebuddyHeaders(null, h),
   // Stable device_id from OAuth connection (CLIProxyAPI KimiTokenStorage.DeviceID)
   kimiHeaders: (h, c) => Object.assign(h, buildKimiHeaders(c?.providerSpecificData?.deviceId)),
   // MiniMax Code (mcode): the placeholder x-api-key rides every request next

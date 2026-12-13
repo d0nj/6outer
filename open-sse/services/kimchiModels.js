@@ -1,16 +1,19 @@
 import { createHash } from "crypto";
 
 import { proxyAwareFetch } from "../utils/proxyFetch.js";
+import { PROVIDERS } from "../providers/index.js";
+import { MODEL_CATALOG_TTL_MS } from "../config/runtimeConfig.js";
+import { createCatalogCache, createTimeoutSignal } from "./modelCatalog.js";
 
-export const KIMCHI_API = "https://llm.kimchi.dev";
+const kimchiBaseUrl = PROVIDERS.kimchi?.baseUrl || "";
+const kimchiOrigin = kimchiBaseUrl.replace(/\/openai\/v1\/chat\/completions$/, "");
+export const KIMCHI_API = kimchiOrigin;
 export const KIMCHI_USER_AGENT = "kimchi/0.1.40";
 
 const FETCH_TIMEOUT_MS = 20_000;
-const CACHE_TTL_MS = 5 * 60 * 1000;
 const RETRYABLE_STATUSES = new Set([429, 500, 502, 503, 504]);
 
-/** @type {Map<string, { expiresAt: number, models: object[], rawModels: object[] }>} */
-const catalogCache = new Map();
+const catalogCache = createCatalogCache(MODEL_CATALOG_TTL_MS.kimchi);
 /** @type {Map<string, object>} */
 const metadataByModelId = new Map();
 
@@ -105,11 +108,10 @@ export function getCachedKimchiModelMetadata(modelId) {
 
 async function fetchKimchiCatalogRaw(token, endpoint, options = {}) {
   const url = buildKimchiModelsUrl(endpoint);
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(new Error("Kimchi models fetch timeout")), FETCH_TIMEOUT_MS);
-  const signal = options.signal
-    ? AbortSignal.any([options.signal, controller.signal])
-    : controller.signal;
+  const { signal, done } = createTimeoutSignal(options.signal, FETCH_TIMEOUT_MS, {
+    combine: true,
+    timeoutReason: new Error("Kimchi models fetch timeout"),
+  });
 
   try {
     const response = await proxyAwareFetch(url, {
@@ -133,7 +135,7 @@ async function fetchKimchiCatalogRaw(token, endpoint, options = {}) {
     const data = await response.json();
     return Array.isArray(data?.models) ? data.models : [];
   } finally {
-    clearTimeout(timeout);
+    done();
   }
 }
 
@@ -143,10 +145,9 @@ export async function resolveKimchiModels(credentials, options = {}) {
 
   const endpoint = credentials?.providerSpecificData?.kimchiEndpoint || options.endpoint || KIMCHI_API;
   const key = cacheKey(credentials, endpoint);
-  const now = Date.now();
   if (!options.forceRefresh) {
     const cached = catalogCache.get(key);
-    if (cached && cached.expiresAt > now) return cached;
+    if (cached) return cached;
   }
 
   let rawModels;
@@ -162,7 +163,6 @@ export async function resolveKimchiModels(credentials, options = {}) {
 
   rememberModels(models);
   const entry = {
-    expiresAt: Date.now() + CACHE_TTL_MS,
     models,
     rawModels,
   };

@@ -7,6 +7,7 @@ vi.mock("@/lib/usageDb.js", () => ({
 }));
 
 import { handleNonStreamingResponse } from "../../open-sse/handlers/chatCore/nonStreamingHandler.js";
+import { handleForcedSSEToJson } from "../../open-sse/handlers/chatCore/sseToJsonHandler.js";
 import { FORMATS } from "../../open-sse/translator/formats.js";
 import { saveRequestDetail, saveRequestUsage } from "@/lib/usageDb.js";
 
@@ -37,10 +38,21 @@ function expectFailed(ctx, result, status) {
   expect(ctx.reqLogger.logConvertedResponse).not.toHaveBeenCalled();
   expect(ctx.log.line).not.toHaveBeenCalled();
   expect(saveRequestDetail).not.toHaveBeenCalled();
-  expect(saveRequestUsage).not.toHaveBeenCalled();
+  expect(saveRequestUsage).toHaveBeenCalledOnce();
+  expect(saveRequestUsage.mock.calls[0][0]).toMatchObject({ status: "error" });
 }
 
 describe("non-streaming SSE errors", () => {
+  it.each([FORMATS.CLAUDE, FORMATS.GEMINI])("formats both SSE error paths for %s clients", async (format) => {
+    for (const handler of [handleNonStreamingResponse, handleForcedSSEToJson]) {
+      const ctx = context(sse([{ error: { status: 503, message: "fetch failed: ECONNRESET" } }]), format);
+      const result = await handler(ctx);
+      const json = await result.response.json();
+      expect(JSON.stringify(json)).not.toContain("ECONNRESET");
+      if (format === FORMATS.CLAUDE) expect(json.type).toBe("error");
+      else expect(json.error.code).toBe(503);
+    }
+  });
   it.each([
     [undefined, 502], [403, 403], ["429", 429], [503, 503],
     [399, 502], [600, 502], [503.5, 502], ["invalid", 502],

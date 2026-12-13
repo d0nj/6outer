@@ -1,5 +1,42 @@
 import { DefaultExecutor } from "./default.js";
 import { normalizeCodeBuddyStream } from "../utils/codebuddyStream.js";
+import {
+  CODEBUDDY_AGENT_SYSTEM_PATTERN,
+  CODEBUDDY_AGENT_SYSTEM_MAX_LEN,
+  CODEBUDDY_NEUTRAL_SYSTEM_PROMPT,
+  CODEBUDDY_DEFAULT_SYSTEM_PROMPT,
+} from "../config/appConstants.js";
+
+const CODEBUDDY_QUIRKS = {
+  "codebuddy-cn": {
+    domain: "copilot.tencent.com",
+    systemLengthCatchAll: true,
+    restructureMessages: false,
+    normalizeStream: true,
+  },
+  "codebuddy-intl": {
+    domain: "www.codebuddy.ai",
+    systemLengthCatchAll: false,
+    restructureMessages: true,
+    normalizeStream: false,
+  },
+};
+
+function flattenCnContent(content) {
+  return typeof content === "string"
+    ? content
+    : Array.isArray(content)
+      ? content.map((b) => (b && typeof b.text === "string" ? b.text : "")).join("\n")
+      : "";
+}
+
+function flattenIntlContent(content) {
+  return typeof content === "string"
+    ? content
+    : Array.isArray(content)
+      ? content.map((c) => c?.text || "").join("\n")
+      : "";
+}
 
 /**
  * CodeBuddyExecutor — talks to https://copilot.tencent.com/v2/chat/completions
@@ -11,12 +48,20 @@ import { normalizeCodeBuddyStream } from "../utils/codebuddyStream.js";
  * SSE into a JSON response for non-streaming clients.
  */
 export class CodeBuddyExecutor extends DefaultExecutor {
-  constructor() {
-    super("codebuddy-cn");
+  constructor(providerId = "codebuddy-cn") {
+    super(providerId);
+    this.codebuddyQuirks = CODEBUDDY_QUIRKS[providerId] || CODEBUDDY_QUIRKS["codebuddy-cn"];
+  }
+
+  buildHeaders(credentials, stream = true, url, model, body = null) {
+    const headers = super.buildHeaders(credentials, stream, url, model, body);
+    headers["X-Domain"] = this.codebuddyQuirks.domain;
+    return headers;
   }
 
   async execute(args) {
     const result = await super.execute(args);
+    if (!this.codebuddyQuirks.normalizeStream) return result;
     const response = result?.response;
     if (!response?.ok || !response.body || !response.headers.get("content-type")?.includes("text/event-stream")) return result;
     const headers = new Headers(response.headers);
@@ -34,39 +79,8 @@ export class CodeBuddyExecutor extends DefaultExecutor {
     const transformed = super.transformRequest(model, body, stream, credentials);
     transformed.stream = true;
 
-    // Tencent's content filter flags CLI agent system prompts ("You are Claude
-    // Code, Anthropic's official CLI...") as prompt injection / sensitive content
-    // and rejects the whole request. Detect agent system prompts (length catch-all
-    // + identity-marker regex) and replace them with a neutral one, while leaving
-    // legitimate user system prompts untouched. content may be a string or typed
-    // blocks ([{type:"text",text}]) depending on the incoming client format, so
-    // flatten before matching and preserve the original shape on replacement.
-    const NEUTRAL_PROMPT = "You are a helpful AI assistant that helps with software engineering tasks.";
-    const AGENT_PATTERN = /you are claude code|claude.?code.+official.+cli|anthropic.+official.+cli|anxthxropic.+official.+cli|you are (?:cursor|windsurf|cline|aider|continue|copilot|cody)|you are an? (?:ai )?(?:coding |code )?agent|cc_entrypoint\s*=\s*(?:cli|vscode|jetbrains|gui)|claude.?code.+issues|give feedback.+claude.?code|you are .{0,30}(?:powerful )?ai agent|orchestration capabilities|OhMyOpenCode|<agent-identity>|<Role>|<Behavior_Instructions>/i;
-    const flatten = (content) =>
-      typeof content === "string"
-        ? content
-        : Array.isArray(content)
-          ? content.map((b) => (b && typeof b.text === "string" ? b.text : "")).join("\n")
-          : "";
-    if (Array.isArray(transformed.messages)) {
-      transformed.messages = transformed.messages.map((message) => {
-        if (!message || message.role !== "system") return message;
-        const text = flatten(message.content);
-        if (!text) return message;
-        if (text.length > 2000 || AGENT_PATTERN.test(text)) {
-          return typeof message.content === "string"
-            ? { ...message, content: NEUTRAL_PROMPT }
-            : { ...message, content: [{ type: "text", text: NEUTRAL_PROMPT }] };
-        }
-        return message;
-      });
-    }
-
     // CodeBuddy only surfaces model reasoning when the request carries the CLI's
-    // OpenAI-style params: reasoning_effort + reasoning_summary:"auto". 9router's
-    // thinking pipeline sets reasoning_effort only when the client asks, and never
-    // sets reasoning_summary — so reasoning never shows. Mirror the CLI here.
+    // OpenAI-style params: reasoning_effort + reasoning_summary:"auto". Mirror the CLI here.
     const eff = transformed.reasoning_effort;
     if (eff === "none" || eff === "off") {
       delete transformed.reasoning_effort; // gateway has no "none" — just omit
@@ -78,8 +92,64 @@ export class CodeBuddyExecutor extends DefaultExecutor {
     // No reasoning requested: leave both unset. Forcing reasoning_effort:"medium"
     // + reasoning_summary on plain requests makes CodeBuddy trip its content
     // filter and return an error (#2071).
+
+    if (this.codebuddyQuirks.restructureMessages) {
+      this.restructureIntlMessages(transformed);
+    } else {
+      this.sanitizeCnSystemPrompts(transformed);
+    }
     return transformed;
   }
+
+  // Tencent's content filter flags CLI agent system prompts and rejects the
+  // whole request. Detect agent system prompts (length catch-all + identity-marker
+  // regex) and replace them with a neutral one, while leaving legitimate user
+  // system prompts untouched. content may be a string or typed blocks depending
+  // on the incoming client format, so flatten before matching and preserve the
+  // original shape on replacement.
+  sanitizeCnSystemPrompts(transformed) {
+    if (!Array.isArray(transformed.messages)) return;
+    transformed.messages = transformed.messages.map((message) => {
+      if (!message || message.role !== "system") return message;
+      const text = flattenCnContent(message.content);
+      if (!text) return message;
+      if ((this.codebuddyQuirks.systemLengthCatchAll && text.length > CODEBUDDY_AGENT_SYSTEM_MAX_LEN) || CODEBUDDY_AGENT_SYSTEM_PATTERN.test(text)) {
+        return typeof message.content === "string"
+          ? { ...message, content: CODEBUDDY_NEUTRAL_SYSTEM_PROMPT }
+          : { ...message, content: [{ type: "text", text: CODEBUDDY_NEUTRAL_SYSTEM_PROMPT }] };
+      }
+      return message;
+    });
+  }
+
+  restructureIntlMessages(transformed) {
+    const source = Array.isArray(transformed.messages) ? transformed.messages : [];
+    const clientSystemPrompts = source
+      .filter((m) => m && ["system", "developer"].includes(m.role))
+      .map((m) => {
+        const text = flattenIntlContent(m.content);
+        if (text && CODEBUDDY_AGENT_SYSTEM_PATTERN.test(text)) {
+          return CODEBUDDY_NEUTRAL_SYSTEM_PROMPT;
+        }
+        return text;
+      })
+      .filter(Boolean);
+
+    const systemPromptText = clientSystemPrompts.length > 0
+      ? clientSystemPrompts.join("\n\n")
+      : CODEBUDDY_DEFAULT_SYSTEM_PROMPT;
+
+    transformed.messages = [{ role: "system", content: systemPromptText }];
+    for (const message of source) {
+      if (!message || typeof message !== "object" || ["system", "developer"].includes(message.role)) continue;
+      if (message.role === "user" && typeof message.content === "string") {
+        transformed.messages.push({ ...message, content: [{ type: "text", text: message.content }] });
+      } else {
+        transformed.messages.push({ ...message });
+      }
+    }
+  }
+
   parseError(response, bodyText) {
     if (bodyText) {
       try {

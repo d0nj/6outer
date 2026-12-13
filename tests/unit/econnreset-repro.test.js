@@ -116,8 +116,10 @@ describe("A. request-phase ECONNRESET (RST before response headers)", () => {
     // once on a dead keep-alive socket before the executor's 502 retry layer runs.
     expect(rstHits).toBe(5);
 
-    expect(formatProviderError(caught, "claude", BODY.model, 502))
-      .toBe("[502]: fetch failed (cause: ECONNRESET: read ECONNRESET)");
+    const formatted = formatProviderError(caught, "claude", BODY.model, 502);
+    expect(formatted).toBe("Bad gateway - upstream provider error");
+    expect(formatted).not.toContain("ECONNRESET");
+    expect(formatted).not.toContain("cause:");
   });
 
   it("with retries disabled, fails on the first attempt", async () => {

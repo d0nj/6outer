@@ -19,7 +19,7 @@ const POLL_INTERVAL_MS = 1500;
 const POLL_TIMEOUT_MS = 180000;
 const MAX_SSE_BYTES = 16 * 1024 * 1024;
 
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+import { sleep } from "../../handlers/imageProviders/_base.js";
 
 /** ChatGPT ignores the shared contract unless told, in the last turn, to emit it. */
 const TOOL_ORDER =

@@ -13,6 +13,19 @@ export const ERROR_TYPES = {
   504: { type: "server_error", code: "gateway_timeout" }
 };
 
+export const ERROR_SCOPE = {
+  REQUEST: "request",
+  CREDENTIAL: "credential",
+  TRANSPORT: "transport",
+  UNKNOWN: "unknown"
+};
+
+export const REQUEST_SCOPED_CODES = {
+  CONTEXT_LENGTH: "context_length_exceeded",
+  CONTENT_POLICY: "content_policy_violation",
+  INVALID_REQUEST: "invalid_request"
+};
+
 // Default error messages per status code (client-facing)
 export const DEFAULT_ERROR_MESSAGES = {
   400: "Bad request",

@@ -20,7 +20,7 @@ const CONTENT_POLICY_RE =
 const DEFAULT_TIMEZONE = "UTC";
 const DEFAULT_TZ_OFFSET_MIN = 0;
 
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+import { sleep } from "../../handlers/imageProviders/_base.js";
 
 class ChatGptWebImageError extends Error {
   constructor(message, status) {

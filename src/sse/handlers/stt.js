@@ -81,6 +81,7 @@ export async function handleStt(request) {
   return runCredentialLoop({
     provider,
     model,
+    signal: request.signal,
     fetchCredentials: (excludeConnectionIds) => isXai
       ? getProviderCredentials(provider, excludeConnectionIds, model, { authType: "apikey" })
       : getProviderCredentials(provider, excludeConnectionIds, model),
@@ -90,7 +91,7 @@ export async function handleStt(request) {
       }
       return null;
     },
-    invoke: async (credentials) => {
+    invoke: async (credentials, { signal }) => {
       try {
         const isCodex = provider === "codex";
         let attemptCredentials = credentials;
@@ -98,7 +99,7 @@ export async function handleStt(request) {
         const proxyOptions = isCodex
           ? await resolveConnectionProxyConfig(attemptCredentials._connection?.providerSpecificData || attemptCredentials.providerSpecificData)
           : undefined;
-        const args = { provider, model, formData, credentials: attemptCredentials, sttConfig: AI_PROVIDERS[provider]?.sttConfig, transport: modelTransport, signal: request.signal, proxyOptions };
+        const args = { provider, model, formData, credentials: attemptCredentials, sttConfig: AI_PROVIDERS[provider]?.sttConfig, transport: modelTransport, signal, proxyOptions };
         if (isXai) args.proxyOptions = await resolveConnectionProxyConfig(attemptCredentials._connection?.providerSpecificData || attemptCredentials.providerSpecificData);
         let result = await handleSttCore(args);
         if (isCodex && result.status === 401 && attemptCredentials.refreshToken && !request.signal.aborted) {

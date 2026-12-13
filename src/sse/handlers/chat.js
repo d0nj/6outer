@@ -21,6 +21,7 @@ import { handleComboChat, handleFusionChat, detectRequiredCapabilities } from "o
 import { augmentModelsWithCapacityAdapter, withCapacityAdapterStripping, getActiveAdapterStrategy } from "open-sse/services/capacityAdapter.js";
 import { handleBypassRequest } from "open-sse/utils/bypassHandler.js";
 import { HTTP_STATUS } from "open-sse/config/runtimeConfig.js";
+import { createAttemptBudget } from "open-sse/config/attemptBudget.js";
 import { detectFormatByEndpoint } from "open-sse/translator/formats.js";
 import { withProviderThinking } from "open-sse/translator/concerns/thinkingUnified.js";
 import { resolveSessionIdentity } from "open-sse/utils/sessionManager.js";
@@ -46,7 +47,6 @@ export async function handleChat(request, clientRawRequest = null) {
     return errorResponse(HTTP_STATUS.BAD_REQUEST, "Invalid JSON body");
   }
 
-  // Build clientRawRequest for logging (if not provided)
   if (!clientRawRequest) {
     const url = new URL(request.url);
     clientRawRequest = {
@@ -55,6 +55,10 @@ export async function handleChat(request, clientRawRequest = null) {
       headers: Object.fromEntries(request.headers.entries())
     };
   }
+  const logicalRequestId = clientRawRequest.logicalRequestId || crypto.randomUUID();
+  const attemptBudget = clientRawRequest.attemptBudget || createAttemptBudget({ logicalRequestId });
+  const requestSignal = request?.signal || null;
+  clientRawRequest = { ...clientRawRequest, logicalRequestId, attemptBudget };
   // Claude Code marks a 1M-context request as `<model>[1m]`; the marker matches
   // no combo, alias or provider/model pair, so it must not reach resolution.
   // The capability travels in the anthropic-beta header, forwarded as-is.
@@ -124,18 +128,23 @@ export async function handleChat(request, clientRawRequest = null) {
       return handleFusionChat({
         body,
         models: comboModels,
-        handleSingleModel: (b, m, isPanel) => {
+        handleSingleModel: (b, m, isPanel, ctx) => {
           let cleanRawReq = clientRawRequest;
           if (isPanel && clientRawRequest) {
             const { tools, tool_choice, ...cleanBody } = clientRawRequest.body || {};
             cleanRawReq = { ...clientRawRequest, body: cleanBody };
           }
-          return handleSingleModelChat(b, m, cleanRawReq, request, apiKey);
+          if (ctx?.logicalRequestId) cleanRawReq = { ...cleanRawReq, logicalRequestId: ctx.logicalRequestId, attemptBudget: ctx.attemptBudget };
+          return handleSingleModelChat(b, m, cleanRawReq, request, apiKey, null, ctx);
         },
         log,
         comboName: modelStr,
         judgeModel: comboStrategies[modelStr]?.judgeModel,
         tuning: comboStrategies[modelStr]?.fusionTuning,
+        logicalRequestId,
+        attemptBudget,
+        signal: requestSignal,
+        clientRawRequest
       });
     }
 
@@ -146,7 +155,7 @@ export async function handleChat(request, clientRawRequest = null) {
       body,
       models: augmentedModels,
       handleSingleModel: withCapacityAdapterStripping(
-        (b, m) => handleSingleModelChat(b, m, clientRawRequest, request, apiKey),
+        (b, m, ctx) => handleSingleModelChat(b, m, ctx?.logicalRequestId ? { ...clientRawRequest, logicalRequestId: ctx.logicalRequestId, attemptBudget: ctx.attemptBudget } : clientRawRequest, request, apiKey),
         adapterAdded
       ),
       log,
@@ -165,6 +174,10 @@ export async function handleChat(request, clientRawRequest = null) {
             log,
           })
         : null,
+      logicalRequestId,
+      attemptBudget,
+      signal: requestSignal,
+      clientRawRequest
     });
   }
 
@@ -178,22 +191,32 @@ export async function handleChat(request, clientRawRequest = null) {
       body,
       models: soloAugmented,
       handleSingleModel: withCapacityAdapterStripping(
-        (b, m) => handleSingleModelChat(b, m, clientRawRequest, request, apiKey),
+        (b, m, ctx) => handleSingleModelChat(b, m, ctx?.logicalRequestId ? { ...clientRawRequest, logicalRequestId: ctx.logicalRequestId, attemptBudget: ctx.attemptBudget } : clientRawRequest, request, apiKey),
         adapterAdded
       ),
       log,
       comboName: modelStr,
-      comboStrategy: getActiveAdapterStrategy(requiredCapabilities, settings)
+      comboStrategy: getActiveAdapterStrategy(requiredCapabilities, settings),
+      logicalRequestId,
+      attemptBudget,
+      signal: requestSignal,
+      clientRawRequest
     });
   }
 
-  return handleSingleModelChat(body, modelStr, clientRawRequest, request, apiKey, contextMarker ? `${modelStr.slice(modelStr.indexOf("/") + 1)}[${contextMarker}]` : null);
+  return handleSingleModelChat(body, modelStr, clientRawRequest, request, apiKey, contextMarker ? `${modelStr.slice(modelStr.indexOf("/") + 1)}[${contextMarker}]` : null, { logicalRequestId, attemptBudget, signal: requestSignal });
 }
 
 /**
  * Handle single model chat request
  */
-async function handleSingleModelChat(body, modelStr, clientRawRequest = null, request = null, apiKey = null, requestedModel = null) {
+async function handleSingleModelChat(body, modelStr, clientRawRequest = null, request = null, apiKey = null, requestedModel = null, sharedCtx = null) {
+  const logicalRequestId = sharedCtx?.logicalRequestId || clientRawRequest?.logicalRequestId || null;
+  const attemptBudget = sharedCtx?.attemptBudget || clientRawRequest?.attemptBudget || null;
+  const requestSignal = sharedCtx?.signal || request?.signal || null;
+  if (logicalRequestId && clientRawRequest && !clientRawRequest.logicalRequestId) {
+    clientRawRequest = { ...clientRawRequest, logicalRequestId, attemptBudget };
+  }
   const modelInfo = await getModelInfo(modelStr);
 
   // If provider is null, this might be a combo name - check and handle
@@ -217,18 +240,23 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
         return handleFusionChat({
           body,
           models: comboModels,
-          handleSingleModel: (b, m, isPanel) => {
+          handleSingleModel: (b, m, isPanel, ctx) => {
             let cleanRawReq = clientRawRequest;
             if (isPanel && clientRawRequest) {
               const { tools, tool_choice, ...cleanBody } = clientRawRequest.body || {};
               cleanRawReq = { ...clientRawRequest, body: cleanBody };
             }
-            return handleSingleModelChat(b, m, cleanRawReq, request, apiKey);
+            if (ctx?.logicalRequestId) cleanRawReq = { ...cleanRawReq, logicalRequestId: ctx.logicalRequestId, attemptBudget: ctx.attemptBudget };
+            return handleSingleModelChat(b, m, cleanRawReq, request, apiKey, null, ctx);
           },
           log,
           comboName: modelStr,
           judgeModel: comboStrategies[modelStr]?.judgeModel,
           tuning: comboStrategies[modelStr]?.fusionTuning,
+          logicalRequestId,
+          attemptBudget,
+          signal: requestSignal,
+          clientRawRequest
         });
       }
 
@@ -241,7 +269,7 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
         body,
         models: augmentedModels,
         handleSingleModel: withCapacityAdapterStripping(
-          (b, m) => handleSingleModelChat(b, m, clientRawRequest, request, apiKey),
+          (b, m, ctx) => handleSingleModelChat(b, m, ctx?.logicalRequestId ? { ...clientRawRequest, logicalRequestId: ctx.logicalRequestId, attemptBudget: ctx.attemptBudget } : clientRawRequest, request, apiKey),
           adapterAdded
         ),
         log,
@@ -260,6 +288,10 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
               log,
             })
           : null,
+        logicalRequestId,
+        attemptBudget,
+        signal: requestSignal,
+        clientRawRequest
       });
     }
     log.warn("CHAT", "Invalid model format", { model: modelStr });
@@ -294,6 +326,9 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
     tag: "CHAT",
     unavailableStatus: HTTP_STATUS.SERVICE_UNAVAILABLE,
     announceAccount: false,
+    logicalRequestId,
+    attemptBudget,
+    signal: requestSignal,
     fetchCredentials: (excludeConnectionIds) => getProviderCredentials(provider, excludeConnectionIds, model, {
       requestedModel: requestedModel || model,
       quotaModel,
@@ -328,13 +363,14 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
         providerSpecificData: { ...(refreshedCredentials.providerSpecificData || {}) },
       };
 
-      // Use shared chatCore
       return handleChatCore({
         body: { ...body, model: `${provider}/${model}` },
         modelInfo: { provider, model },
         credentials: refreshedCredentials,
         log,
         clientRawRequest,
+        logicalRequestId,
+        attemptBudget,
         connectionId: credentials.connectionId,
         userAgent,
         apiKey,

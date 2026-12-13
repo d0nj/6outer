@@ -1,9 +1,10 @@
 import { extractApiKey, isValidApiKey, markAccountUnavailable } from "../services/auth.js";
 import { getSettings } from "@/lib/localDb";
-import { errorResponse, unavailableResponse } from "open-sse/utils/error.js";
+import { errorResponse, unavailableResponse, getSameAccountRetryDelayMs } from "open-sse/utils/error.js";
 import { HTTP_STATUS } from "open-sse/config/runtimeConfig.js";
 import { handleComboChat } from "open-sse/services/combo.js";
 import * as log from "../utils/logger.js";
+import { resolveAttemptBudget, cancellableDelay, abortError } from "open-sse/config/attemptBudget.js";
 
 export async function enforceApiKey(request, { verbose = false } = {}) {
   const apiKey = extractApiKey(request);
@@ -31,7 +32,7 @@ export async function enforceApiKey(request, { verbose = false } = {}) {
   return { denied: null, apiKey, settings };
 }
 
-export function expandCombo({ settings, modelStr, comboModels, body, handleSingleModel, tag, noun = "models" }) {
+export function expandCombo({ settings, modelStr, comboModels, body, handleSingleModel, tag, noun = "models", logicalRequestId = null, attemptBudget = null, signal = null }) {
   const comboStrategies = settings.comboStrategies || {};
   const comboStrategy = comboStrategies[modelStr]?.fallbackStrategy || settings.comboStrategy || "fallback";
   const comboStickyLimit = settings.comboStickyRoundRobinLimit;
@@ -44,6 +45,9 @@ export function expandCombo({ settings, modelStr, comboModels, body, handleSingl
     comboName: modelStr,
     comboStrategy,
     comboStickyLimit,
+    logicalRequestId,
+    attemptBudget,
+    signal
   });
 }
 
@@ -62,7 +66,11 @@ export async function runCredentialLoop({
   markUnavailable,
   respondFailure,
   onCredentialsMissing,
+  logicalRequestId = null,
+  attemptBudget = null,
+  signal = null,
 }) {
+  const budget = resolveAttemptBudget(attemptBudget, { logicalRequestId });
   const excludeConnectionIds = new Set();
   const envelopeLabel = label ?? `[${provider}/${model}]`;
   let lastError = null;
@@ -106,7 +114,9 @@ export async function runCredentialLoop({
 
     if (announceAccount) log.info("AUTH", `\x1b[32mUsing ${provider} account: ${credentials.connectionName}\x1b[0m`);
 
-    const result = await invoke(credentials);
+    if (signal?.aborted) throw abortError();
+
+    const result = await invoke(credentials, { attemptBudget: budget, signal });
     if (result instanceof Response) return result;
 
     if (result.success) {
@@ -120,6 +130,51 @@ export async function runCredentialLoop({
     if (interceptFailure) {
       const intercepted = await interceptFailure({ credentials, result });
       if (intercepted) return intercepted;
+    }
+
+    if (result.requestScoped || result.budgetExhausted) {
+      return respondFailure ? respondFailure({ credentials, result }) : (result.response || errorResponse(result.status, result.error));
+    }
+
+    const retryDelayMs = result.status === HTTP_STATUS.RATE_LIMITED && !result.requestScoped
+      ? getSameAccountRetryDelayMs(result.status, result.response?.headers)
+      : null;
+    if (retryDelayMs != null && budget.canRetryRateLimited() && budget.reserve("rateLimitRetry")) {
+      try {
+        await cancellableDelay(retryDelayMs, signal);
+      } catch (err) {
+        if (err?.name === "AbortError") throw err;
+        throw err;
+      }
+      if (signal?.aborted) throw abortError();
+      if (!budget.reserve("dispatch")) {
+        return respondFailure ? respondFailure({ credentials, result }) : (result.response || errorResponse(result.status, result.error));
+      }
+      const retryResult = await invoke(credentials, { attemptBudget: budget, signal });
+      if (retryResult instanceof Response) return retryResult;
+      if (retryResult.success) {
+        if (onSuccess) {
+          const shaped = await onSuccess({ credentials, result: retryResult });
+          if (shaped) return shaped;
+        }
+        return retryResult.response;
+      }
+      if (interceptFailure) {
+        const intercepted = await interceptFailure({ credentials, result: retryResult });
+        if (intercepted) return intercepted;
+      }
+      const markedRetry = markUnavailable
+        ? await markUnavailable({ credentials, result: retryResult, provider, model, lastError, lastStatus })
+        : await markAccountUnavailable(credentials.connectionId, retryResult.status, retryResult.error, provider, model);
+      if (markedRetry.shouldFallback) {
+        if (markedRetry.fallbackLog !== false && tag) log.warn("AUTH", `Account ${credentials.connectionName} unavailable (${retryResult.status}), trying fallback`);
+        if (markedRetry.lastHeaders !== undefined) lastHeaders = markedRetry.lastHeaders;
+        excludeConnectionIds.add(credentials.connectionId);
+        lastError = retryResult.error;
+        lastStatus = retryResult.status;
+        continue;
+      }
+      return respondFailure ? respondFailure({ credentials, result: retryResult }) : (retryResult.response || errorResponse(retryResult.status, retryResult.error));
     }
 
     const marked = markUnavailable

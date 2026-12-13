@@ -4,6 +4,9 @@ import { proxyAwareFetch } from "../utils/proxyFetch.js";
 import { dbg } from "../utils/debugLog.js";
 import { ANTHROPIC_API_VERSION, OPENAI_COMPAT_BASE, ANTHROPIC_COMPAT_BASE } from "../providers/shared.js";
 import { resolveOpenAICompatibleApiType } from "../services/provider.js";
+import { createAttemptBudget, resolveAttemptBudget, cancellableDelay, abortError } from "../config/attemptBudget.js";
+import { parseRetryAfterMs } from "../utils/error.js";
+import { REQUEST_ATTEMPT_BUDGET } from "../config/runtimeConfig.js";
 
 /**
  * BaseExecutor - Base class for provider executors
@@ -97,35 +100,60 @@ export class BaseExecutor {
     return { status: response.status, message: bodyText || `HTTP ${response.status}` };
   }
 
-  async execute({ model, body, stream, credentials, signal, log, proxyOptions = null, providerOverrides = null, directFetch = null }) {
+  async execute({ model, body, stream, credentials, signal, log, proxyOptions = null, providerOverrides = null, directFetch = null, attemptBudget = null, logicalRequestId = null }) {
     const fallbackCount = this.getFallbackCount();
     let lastError = null;
     let lastStatus = 0;
     const retryAttemptsByUrl = {};
     const forceFreshSocketByUrl = {};
+    const budget = resolveAttemptBudget(attemptBudget || proxyOptions?.attemptBudget, { logicalRequestId });
 
-    // Merge default retry config with provider-specific config
     const retryConfig = { ...DEFAULT_RETRY_CONFIG, ...this.config.retry };
 
-    // Schedule retry via retryConfig[statusKey]. Returns true when caller should `urlIndex--; continue`
-    // response (optional) lets a subclass hook compute a dynamic delay (e.g. antigravity Retry-After).
     const tryRetry = async (urlIndex, statusKey, reason, response = null) => {
       const { attempts, delayMs } = resolveRetryEntry(retryConfig[statusKey]);
       if (attempts <= 0 || retryAttemptsByUrl[urlIndex] >= attempts) return false;
-      // Hook: subclass may derive delay from the response (headers/body). null → skip retry, use fallback.
+      const isRateLimited = Number(statusKey) === HTTP_STATUS.RATE_LIMITED;
+      if (isRateLimited) {
+        const explicit = this.config.retry?.[statusKey] ?? this.config.retry?.[String(statusKey)];
+        const hasExplicit = explicit != null;
+        let hookDelay = null;
+        if (response && this.computeRetryDelay) {
+          hookDelay = await this.computeRetryDelay(response, retryAttemptsByUrl[urlIndex] + 1, delayMs);
+          if (hookDelay === false) return false;
+        }
+        const retryAfterMs = response ? parseRetryAfterMs(response.headers) : null;
+        let waitMs = delayMs;
+        if (hookDelay != null) waitMs = hookDelay;
+        else if (retryAfterMs != null) waitMs = retryAfterMs;
+        if (retryAfterMs == null || retryAfterMs > REQUEST_ATTEMPT_BUDGET.retryAfterMaxMs) return false;
+        if (!hasExplicit && !this.computeRetryDelay) {
+          waitMs = retryAfterMs;
+        }
+        if (waitMs > REQUEST_ATTEMPT_BUDGET.retryAfterMaxMs) return false;
+        if (!budget.canRetryRateLimited()) return false;
+        if (!budget.reserve("rateLimitRetry")) return false;
+        retryAttemptsByUrl[urlIndex]++;
+        log?.debug?.("RETRY", `${reason} same-account retry ${retryAttemptsByUrl[urlIndex]}/${attempts} after ${waitMs / 1000}s`);
+        await cancellableDelay(waitMs, signal);
+        return true;
+      }
       let waitMs = delayMs;
       if (response && this.computeRetryDelay) {
         const dynamic = await this.computeRetryDelay(response, retryAttemptsByUrl[urlIndex] + 1, delayMs);
-        if (dynamic === false) return false; // hook vetoes retry (e.g. Retry-After too long)
+        if (dynamic === false) return false;
         if (dynamic != null) waitMs = dynamic;
       }
+      if (!budget.reserve("dispatch")) return false;
       retryAttemptsByUrl[urlIndex]++;
       log?.debug?.("RETRY", `${reason} retry ${retryAttemptsByUrl[urlIndex]}/${attempts} after ${waitMs / 1000}s`);
-      await new Promise(resolve => setTimeout(resolve, waitMs));
+      await cancellableDelay(waitMs, signal);
       return true;
     };
 
     for (let urlIndex = 0; urlIndex < fallbackCount; urlIndex++) {
+      if (urlIndex > 0 && !budget.reserve("dispatch")) break;
+      if (signal?.aborted) throw abortError();
       const url = this.buildUrl(model, stream, urlIndex, credentials);
       const transformedBody = this.transformRequest(model, body, stream, credentials);
       const headers = this.buildHeaders(credentials, stream, url, model, transformedBody);
@@ -153,16 +181,15 @@ export class BaseExecutor {
         const bodyStr = JSON.stringify(transformedBody);
         const fetchT0 = Date.now();
         dbg("FETCH", `${this.provider.toUpperCase()} → ${url} | body=${bodyStr.length}B | connectTimeout=${timeoutMs}ms`);
-        const effectiveProxyOptions = forceFreshSocketByUrl[urlIndex]
-          ? { ...(proxyOptions || {}), forceFreshSocket: true }
-          : proxyOptions;
+        const effectiveProxyOptions = {
+          ...(forceFreshSocketByUrl[urlIndex] ? { ...(proxyOptions || {}), forceFreshSocket: true } : (proxyOptions || {})),
+          attemptBudget: budget
+        };
         const response = await proxyAwareFetch(url, {
           method: "POST",
           headers,
           body: bodyStr,
           signal: mergedSignal,
-          // Protocol adapters that need their own transport (opencode's TLS
-          // fingerprint) override the direct path; proxies still take priority.
           ...(directFetch ? { directFetch } : {}),
         }, effectiveProxyOptions);
         clearTimeout(connectTimer);

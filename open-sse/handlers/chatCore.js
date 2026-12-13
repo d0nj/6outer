@@ -10,14 +10,16 @@ import { containsNonRetryableSharingCode } from "../shared/chatgptSharing.js";
 import { createRequestLogger } from "../utils/requestLogger.js";
 import { getModelTargetFormat, getModelSupportedFormats, getModelStrip, getModelUpstreamId, getModelType, PROVIDER_ID_TO_ALIAS } from "../config/providerModels.js";
 import { PROVIDERS } from "../config/providers.js";
-import { createErrorResult, parseUpstreamError, formatProviderError } from "../utils/error.js";
+import { createErrorResult, parseUpstreamError, formatProviderError, sanitizeProviderErrorForLog } from "../utils/error.js";
+import { resolveAttemptBudget } from "../config/attemptBudget.js";
+import { peekStreamForContent, reconstructStream, isNoRetryFinish, isPeekSupportedFormat, NO_RETRY_STREAM } from "../services/emptyFailover.js";
 import { upstreamResponseHeaders } from "../utils/upstreamHeaders.js";
 import { HTTP_STATUS, TOKEN_SAVER_HEADER } from "../config/runtimeConfig.js";
 import { handleBypassRequest } from "../utils/bypassHandler.js";
 import { trackPendingRequest, appendRequestLog, saveRequestDetail } from "@/lib/usageDb.js";
 import { getExecutor } from "../executors/index.js";
 import { supportsGrokCliReasoningEffort } from "../config/grokCli.js";
-import { buildRequestDetail, extractRequestConfig } from "./chatCore/requestDetail.js";
+import { buildRequestDetail, extractRequestConfig, saveUsageStats, newLogicalRequestId, newAttemptId } from "./chatCore/requestDetail.js";
 import { handleForcedSSEToJson } from "./chatCore/sseToJsonHandler.js";
 import { handleNonStreamingResponse } from "./chatCore/nonStreamingHandler.js";
 import { handleStreamingResponse, buildOnStreamComplete } from "./chatCore/streamingHandler.js";
@@ -64,9 +66,12 @@ export function stripContinuityFields(body) {
   return body;
 }
 
-export async function handleChatCore({ body, modelInfo, credentials, log, onCredentialsRefreshed, onBeforeCredentialsRefresh, onRequestSuccess, onDisconnect, clientRawRequest, connectionId, userAgent, apiKey, ccFilterNaming, rtkEnabled, headroomEnabled, headroomUrl, headroomCompressUserMessages, headroomTimeoutMs, cavemanEnabled, cavemanLevel, ponytailEnabled, ponytailLevel, customPromptEnabled, customPrompt, reaAllowEnabled, pxpipeEnabled, pxpipeMinChars, pxpipeTimeoutMs, pxpipeTransform, onPxpipeEvent, sourceFormatOverride, providerThinking, providerOverrides }) {
+export async function handleChatCore({ body, modelInfo, credentials, log, onCredentialsRefreshed, onBeforeCredentialsRefresh, onRequestSuccess, onDisconnect, clientRawRequest, connectionId, userAgent, apiKey, ccFilterNaming, rtkEnabled, headroomEnabled, headroomUrl, headroomCompressUserMessages, headroomTimeoutMs, cavemanEnabled, cavemanLevel, ponytailEnabled, ponytailLevel, customPromptEnabled, customPrompt, reaAllowEnabled, pxpipeEnabled, pxpipeMinChars, pxpipeTimeoutMs, pxpipeTransform, onPxpipeEvent, sourceFormatOverride, providerThinking, providerOverrides, logicalRequestId, attemptId, attemptBudget }) {
   const { provider, model } = modelInfo;
   const requestStartTime = Date.now();
+  const resolvedLogicalRequestId = logicalRequestId || clientRawRequest?.logicalRequestId || newLogicalRequestId();
+  const resolvedAttemptId = attemptId || clientRawRequest?.attemptId || newAttemptId();
+  const budget = resolveAttemptBudget(attemptBudget || clientRawRequest?.attemptBudget, { logicalRequestId: resolvedLogicalRequestId });
   // Stable per-session color so all lines of one CLI conversation share a tag
   const sessionSeed = (() => {
     try {
@@ -356,10 +361,9 @@ export async function handleChatCore({ body, modelInfo, credentials, log, onCred
     connectionProxyUrl: credentials?.providerSpecificData?.connectionProxyUrl || "",
     connectionNoProxy: credentials?.providerSpecificData?.connectionNoProxy || "",
     vercelRelayUrl: credentials?.providerSpecificData?.vercelRelayUrl || "",
-    // Strict pools must never silently fall back to a direct connection —
-    // honored on the Cursor AgentService h2 path and in proxyFetch (#4333).
     proxyPoolId: credentials?.providerSpecificData?.connectionProxyPoolId || null,
     strictProxy: credentials?.providerSpecificData?.strictProxy === true,
+    attemptBudget: budget
   };
 
   if (proxyOptions.vercelRelayUrl) {
@@ -393,6 +397,11 @@ export async function handleChatCore({ body, modelInfo, credentials, log, onCred
   // Most executors return their registry format. Cursor AgentService is an
   // exception: it is decoded by the executor into OpenAI-compatible output.
   let providerResponseFormat = targetFormat;
+  if (!budget.reserve("dispatch")) {
+    trackPendingRequest(model, provider, connectionId, false, true);
+    saveUsageStats({ provider, model, tokens: null, connectionId, apiKey, endpoint: clientRawRequest?.endpoint, status: "error", requestId: resolvedLogicalRequestId, attemptId: resolvedAttemptId, isLogicalRequest: true, force: true, silent: true });
+    return { ...createErrorResult(HTTP_STATUS.SERVICE_UNAVAILABLE, "Request attempt budget exhausted", null, null, { format: sourceFormat }), requestScoped: true, scope: "request", budgetExhausted: true };
+  }
   try {
     const result = await executor.execute({
       model,
@@ -406,6 +415,8 @@ export async function handleChatCore({ body, modelInfo, credentials, log, onCred
       log,
       proxyOptions,
       providerOverrides,
+      attemptBudget: budget,
+      logicalRequestId: resolvedLogicalRequestId,
     });
     providerResponse = result.response;
     providerUrl = result.url;
@@ -419,6 +430,7 @@ export async function handleChatCore({ body, modelInfo, credentials, log, onCred
     reqLogger.logTargetRequest(providerUrl, providerHeaders, finalBody);
   } catch (error) {
     trackPendingRequest(model, provider, connectionId, false, true);
+    saveUsageStats({ provider, model, tokens: null, connectionId, apiKey, endpoint: clientRawRequest?.endpoint, status: error.name === "AbortError" ? "aborted" : "error", requestId: resolvedLogicalRequestId, attemptId: resolvedAttemptId, isLogicalRequest: true, force: true, silent: true });
     appendRequestLog({ model, provider, connectionId, status: `FAILED ${error.name === "AbortError" ? 499 : HTTP_STATUS.BAD_GATEWAY}` }).catch(() => { });
     saveRequestDetail(buildRequestDetail({
       provider, model, connectionId,
@@ -433,13 +445,13 @@ export async function handleChatCore({ body, modelInfo, credentials, log, onCred
 
     if (error.name === "AbortError") {
       streamController.handleError(error);
-      return createErrorResult(499, "Request aborted");
+      return createErrorResult(499, "Request aborted", null, null, { format: sourceFormat });
     }
     const errMsg = formatProviderError(error, provider, model, HTTP_STATUS.BAD_GATEWAY);
     if (log?.errorLine) {
       log.errorLine(reqTag, "✗", `ERROR 502 · ${provider}/${model} · ${Date.now() - requestStartTime}ms\n    ${errMsg}${error.stack ? `\n    ${error.stack}` : ""}`);
     }
-    return createErrorResult(HTTP_STATUS.BAD_GATEWAY, errMsg);
+    return createErrorResult(HTTP_STATUS.BAD_GATEWAY, errMsg, null, null, { format: sourceFormat });
   }
 
   // Handle 401/403 - try token refresh (skip for noAuth providers)
@@ -475,7 +487,7 @@ export async function handleChatCore({ body, modelInfo, credentials, log, onCred
           credentials.refreshToken = result.refreshToken;
         }
         return result;
-      }, 3, log);
+      }, 3, log, { budget, signal: streamController.signal });
       if (newCredentials?.accessToken || newCredentials?.copilotToken) {
         if (log?.line) log.line(reqTag, "🔑", `TOKEN REFRESHED · ${provider}/${model}`);
         Object.assign(credentials, newCredentials);
@@ -498,6 +510,8 @@ export async function handleChatCore({ body, modelInfo, credentials, log, onCred
         }
         if (!persisted) {
           log?.warn?.("TOKEN", `${provider.toUpperCase()} | refreshed credentials not persisted — skipping retry`);
+        } else if (!budget.reserve("dispatch")) {
+          log?.warn?.("TOKEN", `${provider.toUpperCase()} | attempt budget exhausted — skipping retry after refresh`);
         } else try {
           const retryResult = await executor.execute({
             model,
@@ -511,6 +525,8 @@ export async function handleChatCore({ body, modelInfo, credentials, log, onCred
             log,
             proxyOptions,
             providerOverrides,
+            attemptBudget: budget,
+            logicalRequestId: resolvedLogicalRequestId,
           });
           if (retryResult.response.ok) {
             providerResponse = retryResult.response;
@@ -529,14 +545,21 @@ export async function handleChatCore({ body, modelInfo, credentials, log, onCred
         log?.warn?.("TOKEN", `${provider.toUpperCase()} | refresh failed`);
       }
     } catch (e) {
+      if (e?.name === "AbortError") {
+        trackPendingRequest(model, provider, connectionId, false, true);
+        saveUsageStats({ provider, model, tokens: null, connectionId, apiKey, endpoint: clientRawRequest?.endpoint, status: "aborted", requestId: resolvedLogicalRequestId, attemptId: resolvedAttemptId, isLogicalRequest: true, force: true, silent: true });
+        streamController.handleError(e);
+        return createErrorResult(499, "Request aborted", null, null, { format: sourceFormat });
+      }
       log?.warn?.("TOKEN", `${provider.toUpperCase()} | refresh threw: ${e.message}`);
     }
   }
 
-  // Provider returned error
   if (!providerResponse.ok) {
     trackPendingRequest(model, provider, connectionId, false, true);
-    const { statusCode, message, resetsAtMs } = await parseUpstreamError(providerResponse, executor);
+    saveUsageStats({ provider, model, tokens: null, connectionId, apiKey, endpoint: clientRawRequest?.endpoint, status: "error", requestId: resolvedLogicalRequestId, attemptId: resolvedAttemptId, isLogicalRequest: true, force: true, silent: true });
+    const parsed = await parseUpstreamError(providerResponse, executor);
+    const { statusCode, message, resetsAtMs } = parsed;
     appendRequestLog({ model, provider, connectionId, status: `FAILED ${statusCode}` }).catch(() => { });
     saveRequestDetail(buildRequestDetail({
       provider, model, connectionId,
@@ -555,11 +578,42 @@ export async function handleChatCore({ body, modelInfo, credentials, log, onCred
       log.errorLine(reqTag, "✗", `ERROR ${statusCode} · ${provider}/${model} · ${Date.now() - requestStartTime}ms${urlStr}\n    ${errMsg}`);
     }
     reqLogger.logError(new Error(message), finalBody || translatedBody);
-    return createErrorResult(statusCode, errMsg, resetsAtMs, upstreamResponseHeaders(providerResponse.headers));
+    return createErrorResult(statusCode, errMsg, resetsAtMs, upstreamResponseHeaders(providerResponse.headers), {
+      format: sourceFormat,
+      code: parsed.code || null,
+      scope: parsed.scope,
+      requestScoped: parsed.requestScoped
+    });
+  }
+
+  let noRetryStream = false;
+  if (stream && providerResponse.ok && providerResponse.body && isPeekSupportedFormat(providerResponseFormat)) {
+    const upstreamCt = ((providerResponse.headers?.get?.("content-type") || "").toLowerCase());
+    const shouldPeek = upstreamCt.includes("text/event-stream");
+    if (shouldPeek) {
+      try {
+        const peeked = await peekStreamForContent(providerResponse.body, { signal: streamController.signal });
+        noRetryStream = peeked.outcome === "empty" && isNoRetryFinish(peeked.finishReason);
+        if (peeked.outcome === "empty" && !isNoRetryFinish(peeked.finishReason)) {
+          try { peeked.reader?.cancel?.().catch(() => {}); } catch {}
+          trackPendingRequest(model, provider, connectionId, false, true);
+          saveUsageStats({ provider, model, tokens: null, connectionId, apiKey, endpoint: clientRawRequest?.endpoint, status: "error", requestId: resolvedLogicalRequestId, attemptId: resolvedAttemptId, isLogicalRequest: true, force: true, silent: true });
+          return createErrorResult(HTTP_STATUS.BAD_GATEWAY, "Empty upstream stream", null, null, { format: sourceFormat });
+        }
+        providerResponse = new Response(reconstructStream(peeked.head, peeked.reader, peeked.pendingRead), {
+          status: providerResponse.status,
+          statusText: providerResponse.statusText,
+          headers: providerResponse.headers
+        });
+      } catch (peekErr) {
+        log?.warn?.("STREAM", `first-content peek failed for ${provider}/${model}: ${sanitizeProviderErrorForLog(peekErr)}`);
+        try { providerResponse.body?.cancel?.().catch(() => {}); } catch {}
+      }
+    }
   }
 
   const suppressThoughtSummaries = shouldSuppressHydrogenThoughts(provider, model, finalBody || translatedBody);
-  const sharedCtx = { provider, model, body, stream, translatedBody, finalBody, suppressThoughtSummaries, requestStartTime, connectionId, apiKey, clientRawRequest, onRequestSuccess, pxpipe: pxpipeSummary, reqTag, log };
+  const sharedCtx = { provider, model, body, stream, translatedBody, finalBody, suppressThoughtSummaries, requestStartTime, connectionId, apiKey, clientRawRequest, onRequestSuccess, pxpipe: pxpipeSummary, reqTag, log, attemptId: resolvedAttemptId, logicalRequestId: resolvedLogicalRequestId, isLogicalRequest: true };
   const appendLog = (extra) => appendRequestLog({ model, provider, connectionId, ...extra }).catch(() => { });
   const trackDone = () => trackPendingRequest(model, provider, connectionId, false);
 
@@ -581,7 +635,9 @@ export async function handleChatCore({ body, modelInfo, credentials, log, onCred
 
   // Streaming response
   const { onStreamComplete, streamDetailId } = buildOnStreamComplete({ ...sharedCtx });
-  return handleStreamingResponse({ ...sharedCtx, providerResponse, sourceFormat, targetFormat: providerResponseFormat, userAgent, reqLogger, toolNameMap, customToolNames, streamController, onStreamComplete, streamDetailId, credentials });
+  const result = await handleStreamingResponse({ ...sharedCtx, providerResponse, sourceFormat, targetFormat: providerResponseFormat, userAgent, reqLogger, toolNameMap, customToolNames, streamController, onStreamComplete, streamDetailId, credentials });
+  if (noRetryStream && result.response) result.response[NO_RETRY_STREAM] = true;
+  return result;
 }
 
 export function isTokenExpiringSoon(expiresAt, bufferMs = 5 * 60 * 1000) {

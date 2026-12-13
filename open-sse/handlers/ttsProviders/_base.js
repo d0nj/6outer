@@ -1,7 +1,8 @@
 // Shared TTS helpers
 import { Buffer } from "node:buffer";
+import { CHROME_UA } from "../../config/appConstants.js";
 
-export const UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/146.0.0.0 Safari/537.36";
+export const UA = CHROME_UA.mac146;
 
 // Convert upstream Response (binary audio) to { base64, format }
 export async function responseToBase64(res, defaultFormat = "mp3") {

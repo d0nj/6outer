@@ -4,6 +4,10 @@
 // without notice. Keep upstream-specific constants in this module so that a
 // site update is a one-file fix.
 
+import { CHROME_UA } from "../../config/appConstants.js";
+import { parseCookiePairs } from "../../utils/webCookieAuth.js";
+export { parseCookiePairs } from "../../utils/webCookieAuth.js";
+
 const SITE = "https://muse.ai";
 const NEW_THREAD_URL = `${SITE}/thread/new`;
 const SESSION_API = `${SITE}/api/session`;
@@ -12,9 +16,7 @@ const VM_WAKE_API = `${SITE}/api/hatch/vm/wake`;
 // Cookies that together make up a logged-in session.
 const SESSION_COOKIES = ["hatch_sess", "hatch_gw", "hatch_vml", "hatch_native_auth_device"];
 
-const MUSE_USER_AGENT =
-  "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) " +
-  "Chrome/140.0.0.0 Safari/537.36";
+const MUSE_USER_AGENT = CHROME_UA.mac140;
 
 // Error kinds the executor maps to HTTP statuses.
 export class MuseWebAuthError extends Error {
@@ -40,37 +42,6 @@ export class MuseWebTimeoutError extends Error {
     super(message);
     this.name = "MuseWebTimeoutError";
   }
-}
-
-const COOKIE_ATTR_NAMES = new Set([
-  "path",
-  "domain",
-  "expires",
-  "max-age",
-  "secure",
-  "httponly",
-  "samesite",
-]);
-
-/**
- * Parse a raw Cookie header string into [{ name, value }] pairs, skipping
- * cookie attributes (Path, Domain, Expires, ...) that are not pairs.
- */
-export function parseCookiePairs(raw) {
-  return String(raw || "")
-    .split(";")
-    .map((part) => part.trim())
-    .filter(Boolean)
-    .map((part) => {
-      const eq = part.indexOf("=");
-      if (eq === -1) return null;
-      const name = part.slice(0, eq).trim();
-      const value = part.slice(eq + 1).trim();
-      if (!name || !value) return null;
-      if (COOKIE_ATTR_NAMES.has(name.toLowerCase())) return null;
-      return { name, value };
-    })
-    .filter(Boolean);
 }
 
 export function cookieHeaderOf(pairs) {

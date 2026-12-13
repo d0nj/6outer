@@ -5,11 +5,12 @@
 import dns from "node:dns";
 import { isIP } from "node:net";
 import { BaseExecutor } from "./base.js";
+import { CHROME_UA } from "../config/appConstants.js";
 
 const BASE_URL = "https://veoaifree.com";
 const AJAX_URL = `${BASE_URL}/wp-admin/admin-ajax.php`;
 const USER_AGENT =
-  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Safari/537.36";
+  CHROME_UA.win149;
 const POLL_INTERVAL_MS = 20000;
 const MAX_POLLS = 30; // 10 minutes
 const FETCH_TIMEOUT_MS = 30000;

@@ -11,9 +11,10 @@ import http2 from "http2";
 import { PROVIDER_OAUTH } from "../providers/index.js";
 import { buildCursorHeaders } from "../utils/cursorChecksum.js";
 import { decodeMessage } from "../utils/cursorProtobuf.js";
+import { MODEL_CATALOG_TTL_MS } from "../config/runtimeConfig.js";
+import { createCatalogCache } from "./modelCatalog.js";
 
 const FETCH_TIMEOUT_MS = 10_000;
-const CACHE_TTL_MS = 5 * 60 * 1000;
 
 // agent.v1.ModelDetails protobuf field numbers.
 const MODEL_ID_FIELD = 1;
@@ -32,8 +33,7 @@ const AVAILABLE_MODEL_IS_CHAT_ONLY_FIELD = 4;
 const AVAILABLE_MODEL_SUPPORTS_AGENT_FIELD = 5;
 const AVAILABLE_MODEL_IS_HIDDEN_FIELD = 35;
 
-/** @type {Map<string, { expiresAt: number, models: { id: string, name: string }[] }>} */
-const catalogCache = new Map();
+const catalogCache = createCatalogCache(MODEL_CATALOG_TTL_MS.cursor);
 
 function getCursorModelsUrl() {
   const config = PROVIDER_OAUTH.cursor;
@@ -242,16 +242,15 @@ export async function resolveCursorModels(credentials, options = {}) {
   }
 
   const key = cacheKey(credentials);
-  const now = Date.now();
   if (!options.forceRefresh) {
     const cached = catalogCache.get(key);
-    if (cached?.expiresAt > now) return { models: cached.models };
+    if (cached) return { models: cached.models };
   }
 
   try {
     const models = await fetchCursorCatalog(credentials, options.signal);
     if (!models?.length) return null;
-    catalogCache.set(key, { expiresAt: now + CACHE_TTL_MS, models });
+    catalogCache.set(key, { models });
     return { models };
   } catch (error) {
     options.log?.warn?.("CURSOR_MODELS", `Live model fetch failed: ${error?.message || error}`);

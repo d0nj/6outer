@@ -1,5 +1,6 @@
 import { DefaultExecutor } from "./default.js";
 import { getMimoAccountCookie, invalidateMimoAccountCookieCache, resolveMimoServerBase, MIMO_API_UA } from "../shared/mimoAccount.js";
+import { resolveAttemptBudget } from "../config/attemptBudget.js";
 
 // Dual-route v2.6 models.
 // v2.6 models dynamically route to the account service when desktop session credentials
@@ -90,21 +91,23 @@ export class XiaomiMimoExecutor extends DefaultExecutor {
   async execute(args) {
     const { model, credentials, proxyOptions = null } = args;
     if (!this.isAccountRoute(model, credentials)) return super.execute(args);
+    const budget = resolveAttemptBudget(args.attemptBudget || proxyOptions?.attemptBudget, { logicalRequestId: args.logicalRequestId });
+    const runArgs = { ...args, attemptBudget: budget };
 
     const cookie = await getMimoAccountCookie(credentials?.providerSpecificData, proxyOptions);
     if (!cookie) {
-      return super.execute(args);
+      return super.execute(runArgs);
     }
     credentials[COOKIE_KEY] = cookie;
-    const result = await super.execute(args);
+    const result = await super.execute(runArgs);
 
     // A cached session can expire early — drop it and retry once with a fresh one.
     if (result.response.status === 401) {
       invalidateMimoAccountCookieCache();
       const fresh = await getMimoAccountCookie(credentials?.providerSpecificData, proxyOptions).catch(() => null);
-      if (fresh) {
+      if (fresh && budget.reserve("dispatch")) {
         credentials[COOKIE_KEY] = fresh;
-        return super.execute(args);
+        return super.execute(runArgs);
       }
     }
     return result;

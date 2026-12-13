@@ -27,6 +27,9 @@ export default {
     baseUrl: "https://api.kimi.com/coding/v1/messages",
     format: "claude",
     urlSuffix: "?beta=true",
+    usage: {
+      url: "https://api.kimi.com/coding/v1/usages",
+    },
     headers: { ...CLAUDE_API_HEADERS },
     clientId: "17e5f671-d194-4dfb-9706-5516cb48c098",
     tokenUrl: "https://auth.kimi.com/api/oauth/token",

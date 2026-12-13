@@ -1,4 +1,5 @@
 import { saveRequestUsage, appendRequestLog, saveRequestDetail } from "@/lib/usageDb.js";
+import { randomUUID } from "node:crypto";
 import { COLORS } from "../../utils/stream.js";
 import { canonicalizeUsage } from "../../utils/usageTracking.js";
 
@@ -80,6 +81,14 @@ export function extractUsageFromResponse(responseBody) {
   return null;
 }
 
+export function newLogicalRequestId() {
+  return randomUUID();
+}
+
+export function newAttemptId() {
+  return randomUUID();
+}
+
 export function buildRequestDetail(base, overrides = {}) {
   return {
     provider: base.provider || "unknown",
@@ -116,25 +125,22 @@ export function formatDoneLine({ usage, latency }) {
   return `DONE ${latency?.total ?? 0}ms${ttftStr} · ${inStr} · OUT ${outTok}`;
 }
 
-export function saveUsageStats({ provider, model, tokens, connectionId, apiKey, endpoint, label = "USAGE", silent = false }) {
-  if (!tokens || typeof tokens !== "object") return;
+export function saveUsageStats({ provider, model, tokens, connectionId, apiKey, endpoint, label = "USAGE", silent = false, status, requestId, attemptId, isLogicalRequest, force = false }) {
+  const rawTokens = tokens && typeof tokens === "object" ? tokens : {};
+  const inTokens = rawTokens.input_tokens ?? rawTokens.prompt_tokens ?? 0;
+  const outTokens = rawTokens.output_tokens ?? rawTokens.completion_tokens ?? 0;
 
-  const inTokens = tokens.input_tokens ?? tokens.prompt_tokens ?? 0;
-  const outTokens = tokens.output_tokens ?? tokens.completion_tokens ?? 0;
-
-  if (inTokens === 0 && outTokens === 0) return;
+  if (!force && inTokens === 0 && outTokens === 0) return;
 
   if (!silent) {
     const time = new Date().toLocaleTimeString("en-US", { hour12: false, hour: "2-digit", minute: "2-digit", second: "2-digit" });
     const accountSuffix = connectionId ? ` | account=${connectionId.slice(0, 8)}...` : "";
-    console.log(`${COLORS.green}[${time}] 📊 [${label}] ${provider.toUpperCase()} | in=${inTokens} | out=${outTokens}${accountSuffix}${COLORS.reset}`);
+    console.log(`${COLORS.green}[${time}] 📊 [${label}] ${(provider || "unknown").toUpperCase()} | in=${inTokens} | out=${outTokens}${accountSuffix}${COLORS.reset}`);
   }
 
-  // Canonicalize to one storage convention (prompt_tokens cache-inclusive) so
-  // cached/cache-creation tokens survive to cost calc + stats. See canonicalizeUsage.
-  const normalized = canonicalizeUsage(tokens) || {
-    prompt_tokens: tokens.prompt_tokens ?? tokens.input_tokens ?? 0,
-    completion_tokens: tokens.completion_tokens ?? tokens.output_tokens ?? 0
+  const normalized = canonicalizeUsage(rawTokens) || {
+    prompt_tokens: rawTokens.prompt_tokens ?? rawTokens.input_tokens ?? 0,
+    completion_tokens: rawTokens.completion_tokens ?? rawTokens.output_tokens ?? 0
   };
 
   saveRequestUsage({
@@ -144,6 +150,10 @@ export function saveUsageStats({ provider, model, tokens, connectionId, apiKey, 
     timestamp: new Date().toISOString(),
     connectionId: connectionId || undefined,
     apiKey: apiKey || undefined,
-    endpoint: endpoint || null
+    endpoint: endpoint || null,
+    status: status || undefined,
+    requestId: requestId || undefined,
+    attemptId: attemptId || undefined,
+    isLogicalRequest: isLogicalRequest === true,
   }).catch(() => {});
 }

@@ -23,13 +23,13 @@ import { v4 as uuidv4 } from "uuid";
 import { createHash } from "crypto";
 import { refreshKiroToken } from "./tokenRefresh.js";
 import { buildKiroIdentityHeaders } from "../shared/kiroIdentity.js";
+import { MODEL_CATALOG_TTL_MS } from "../config/runtimeConfig.js";
+import { createCatalogCache, createTimeoutSignal } from "./modelCatalog.js";
 
 const DEFAULT_REGION = "us-east-1";
 const FETCH_TIMEOUT_MS = 30_000;
-const CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes per credential
 
-/** @type {Map<string, { expiresAt: number, models: any[] }>} */
-const catalogCache = new Map();
+const catalogCache = createCatalogCache(MODEL_CATALOG_TTL_MS.kiro);
 
 /**
  * Strip the `-agentic` and/or `-thinking` suffixes from a synthetic id, if
@@ -161,22 +161,20 @@ async function fetchKiroCatalogRaw(credentials, signal) {
         : {})
   };
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort("timeout"), FETCH_TIMEOUT_MS);
-  // Forward outer cancellation if any.
-  if (signal && typeof signal.addEventListener === "function") {
-    signal.addEventListener("abort", () => controller.abort(signal.reason));
-  }
+  const { signal: fetchSignal, done } = createTimeoutSignal(signal, FETCH_TIMEOUT_MS, {
+    combine: true,
+    timeoutReason: "timeout",
+  });
 
   let response;
   try {
     response = await fetch(url, {
       method: "GET",
       headers,
-      signal: controller.signal
+      signal: fetchSignal
     });
   } finally {
-    clearTimeout(timer);
+    done();
   }
 
   if (!response.ok) {
@@ -232,10 +230,9 @@ export async function resolveKiroModels(credentials, options = {}) {
   }
 
   const key = cacheKey(credentials);
-  const now = Date.now();
   if (!options.forceRefresh) {
     const cached = catalogCache.get(key);
-    if (cached && cached.expiresAt > now) {
+    if (cached) {
       return { models: cached.models, rawModels: cached.rawModels };
     }
   }
@@ -299,7 +296,6 @@ export async function resolveKiroModels(credentials, options = {}) {
   }
 
   catalogCache.set(key, {
-    expiresAt: now + CACHE_TTL_MS,
     models: expanded,
     rawModels: raw
   });

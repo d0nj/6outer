@@ -93,6 +93,26 @@ const COOKIE_ATTRIBUTE_NAMES = new Set([
   "samesite",
 ]);
 
+export function parseCookiePairs(raw) {
+  return String(raw || "")
+    .split(";")
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .map((part) => {
+      const eq = part.indexOf("=");
+      if (eq === -1) return null;
+      const name = part.slice(0, eq).trim();
+      const value = part.slice(eq + 1).trim();
+      if (!name || !value || COOKIE_ATTRIBUTE_NAMES.has(name.toLowerCase())) return null;
+      return { name, value };
+    })
+    .filter(Boolean);
+}
+
+export function buildCookieHeader(jar) {
+  return [...jar.entries()].map(([name, value]) => `${name}=${value}`).join("; ");
+}
+
 /**
  * Parse a Cookie header into Playwright `addCookies()` entries.
  *
@@ -102,16 +122,7 @@ const COOKIE_ATTRIBUTE_NAMES = new Set([
  */
 export function toPlaywrightCookies(rawValue, defaultDomain) {
   const entries = [];
-  for (const part of String(rawValue || "").split(";")) {
-    const trimmed = part.trim();
-    if (!trimmed) continue;
-    const eq = trimmed.indexOf("=");
-    if (eq <= 0) continue;
-    const name = trimmed.slice(0, eq).trim();
-    const value = trimmed.slice(eq + 1).trim();
-    if (!name || !value) continue;
-    if (COOKIE_ATTRIBUTE_NAMES.has(name.toLowerCase())) continue;
-
+  for (const { name, value } of parseCookiePairs(rawValue)) {
     const bareDomain = String(defaultDomain || "").replace(/^\./, "");
     if (name.startsWith("__Host-")) {
       entries.push({ name, value, domain: bareDomain, path: "/", secure: true });
@@ -194,4 +205,38 @@ export function normalizeSessionCookieHeaders(rawValues, defaultCookieName) {
   }
 
   return normalizedHeaders;
+}
+
+function cookiePairsFromJson(raw) {
+  if (!raw.startsWith("{")) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    const cookies =
+      parsed.cookies && typeof parsed.cookies === "object" && !Array.isArray(parsed.cookies)
+        ? parsed.cookies
+        : parsed;
+    return Object.entries(cookies)
+      .filter(([, value]) => typeof value === "string" && value.trim().length > 0)
+      .map(([name, value]) => `${name}=${String(value).trim()}`);
+  } catch {
+    return [];
+  }
+}
+
+export function normalizeGeminiCookieInput(raw, cookieName = "__Secure-1PSID") {
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  const jsonPairs = cookiePairsFromJson(trimmed);
+  if (jsonPairs.length > 0) return jsonPairs.join("; ");
+  return trimmed.includes("=") ? trimmed : `${cookieName}=${trimmed}`;
+}
+
+export function normalizeGeminiValidationCookie(raw) {
+  const cookie = normalizeGeminiCookieInput(raw.trim().replace(/^cookie:\s*/i, ""));
+  const psid = cookie
+    .split(";")
+    .map((part) => part.trim())
+    .find((part) => part.toLowerCase().startsWith("__secure-1psid="));
+  if (!psid || psid.slice(psid.indexOf("=") + 1).trim().length === 0) return null;
+  return cookie;
 }

@@ -2,22 +2,15 @@
 
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
-import { FREE_PROVIDERS, AI_PROVIDERS } from "@/shared/constants/providers";
-
-// Keep providers without serviceKinds (default LLM) or with "llm" in serviceKinds
-function isLLMProvider(id) {
-  const p = AI_PROVIDERS[id];
-  if (!p?.serviceKinds) return true;
-  return p.serviceKinds.includes("llm");
-}
+import { AI_PROVIDERS } from "@/shared/constants/providers";
 import Badge from "./Badge";
 import Card from "./Card";
 import OverviewCards from "@/app/(dashboard)/dashboard/usage/components/OverviewCards";
 import UsageTable, { fmt, fmtTime } from "@/app/(dashboard)/dashboard/usage/components/UsageTable";
-import dynamic from "next/dynamic";
-const UsageChart = dynamic(() => import("@/app/(dashboard)/dashboard/usage/components/UsageChart"), { ssr: false });
-const ProviderBarChart = dynamic(() => import("@/app/(dashboard)/dashboard/usage/components/ProviderBarChart"), { ssr: false });
-const TopModelsChart = dynamic(() => import("@/app/(dashboard)/dashboard/usage/components/TopModelsChart"), { ssr: false });
+import UsageChart from "@/app/(dashboard)/dashboard/usage/components/UsageChart";
+import ProviderBarChart from "@/app/(dashboard)/dashboard/usage/components/ProviderBarChart";
+import TopModelsChart from "@/app/(dashboard)/dashboard/usage/components/TopModelsChart";
+import ProviderTopology from "@/app/(dashboard)/dashboard/usage/components/ProviderTopology";
 
 function timeAgo(timestamp) {
   const diff = Math.floor((Date.now() - new Date(timestamp)) / 1000);
@@ -81,42 +74,6 @@ function RecentRequests({ requests = [] }) {
             </tbody>
           </table>
         </div>
-      )}
-    </Card>
-  );
-}
-
-function ProviderStatusList({ providers = [], activeRequests = [], lastProvider = "", errorProvider = "" }) {
-  const activeSet = new Set(activeRequests.map((r) => r.provider?.toLowerCase()).filter(Boolean));
-  const lastKey = lastProvider?.toLowerCase() || "";
-  const errorKey = errorProvider?.toLowerCase() || "";
-
-  return (
-    <Card className="flex min-w-0 flex-col overflow-hidden" padding="sm" style={{ height: 280 }}>
-      <div className="px-1 py-2 border-b border-border shrink-0 flex items-center justify-between">
-        <span className="operator-label">Providers</span>
-        {activeSet.size > 0 && <span className="text-xs text-text-muted">{activeSet.size} active</span>}
-      </div>
-
-      {!providers.length ? (
-        <div className="flex-1 flex items-center justify-center text-text-muted text-sm">No providers connected</div>
-      ) : (
-        <ul className="flex-1 overflow-y-auto divide-y divide-border/50">
-          {providers.map((p) => {
-            const id = p.provider?.toLowerCase() || "";
-            const status = activeSet.has(id) ? "Active" : errorKey && id === errorKey ? "Error" : lastKey && id === lastKey ? "Last" : "Idle";
-            const config = AI_PROVIDERS[p.provider] || {};
-            const label = (config.name && config.name !== p.provider ? config.name : null) || p.nodeName || p.name || p.provider;
-            const dotClass = status === "Active" ? "bg-success" : status === "Error" ? "bg-error" : status === "Last" ? "bg-amber-500" : "bg-border";
-            return (
-              <li key={p.provider || label} className="flex items-center gap-2 px-1 py-1.5 text-sm">
-                <span className={`block w-1.5 h-1.5 rounded-full shrink-0 ${dotClass}`} />
-                <span className="truncate flex-1">{label}</span>
-                <span className="text-xs text-text-muted whitespace-nowrap">{status}</span>
-              </li>
-            );
-          })}
-        </ul>
       )}
     </Card>
   );
@@ -249,69 +206,97 @@ export default function UsageStats({ period: periodProp, setPeriod: setPeriodPro
   const [fetching, setFetching] = useState(false);
   const [tableView, setTableView] = useState("model");
   const [viewMode, setViewMode] = useState("costs");
-  const [providers, setProviders] = useState([]);
+  const [connections, setConnections] = useState(null);
+  const [liveAccounts, setLiveAccounts] = useState({});
+  const [livePending, setLivePending] = useState(null);
   const [periodLocal, setPeriodLocal] = useState("today");
   const isInitialLoad = useRef(true);
-  const hasLoadedStats = useRef(false);
   const period = periodProp ?? periodLocal;
   const setPeriod = setPeriodProp ?? setPeriodLocal;
 
-  // Fetch connected providers once, deduplicate by provider type
-  // Always include noAuth free providers (e.g. opencode) regardless of connections
   useEffect(() => {
+    const controller = new AbortController();
+    const options = { signal: controller.signal };
     Promise.all([
-      fetch("/api/providers").then((r) => r.ok ? r.json() : null),
-      fetch("/api/provider-nodes").then((r) => r.ok ? r.json() : null),
-    ])
-      .then(([d, nodesData]) => {
-        // Build node name lookup for custom providers
-        const nodeNameMap = {};
-        for (const node of (nodesData?.nodes || [])) {
-          nodeNameMap[node.id] = node.name;
-        }
-        const seen = new Set();
-        const unique = (d?.connections || []).filter((c) => {
-          if (c.isActive === false) return false;
-          if (!isLLMProvider(c.provider)) return false;
-          if (AI_PROVIDERS[c.provider]?.hidden) return false;
-          if (seen.has(c.provider)) return false;
-          seen.add(c.provider);
-          return true;
-        }).map((c) => ({
-          ...c,
-          nodeName: nodeNameMap[c.provider] || null,
-        }));
-        const noAuthProviders = Object.values(FREE_PROVIDERS)
-          .filter((p) => p.noAuth && !p.hidden && !seen.has(p.id) && isLLMProvider(p.id))
-          .map((p) => ({ provider: p.id, name: p.name }));
-        setProviders([...unique, ...noAuthProviders]);
-      })
-      .catch(() => {});
+      fetch("/api/providers", options).then((r) => {
+        if (!r.ok) throw new Error("Connections unavailable");
+        return r.json();
+      }),
+      fetch("/api/provider-nodes", options).then((r) => r.ok ? r.json() : null).catch(() => null),
+    ]).then(([data, custom]) => {
+      if (controller.signal.aborted) return;
+      const providerNames = new Map((custom?.nodes || []).map(({ id, name }) => [id, name]));
+      setConnections((data.connections || []).map((c) => ({
+        id: c.id,
+        name: c.name || c.email || c.id,
+        isActive: c.isActive,
+        provider: c.provider,
+        providerName: providerNames.get(c.provider) || AI_PROVIDERS[c.provider]?.name || c.provider,
+      })));
+    }).catch(() => {
+      if (!controller.signal.aborted) setConnections(false);
+    });
+    return () => controller.abort();
   }, []);
 
-  // Fetch filtered stats via REST when period changes
   useEffect(() => {
-    // First load: show full spinner; subsequent: show subtle fetching indicator
-    if (isInitialLoad.current) {
-      isInitialLoad.current = false;
-      setLoading(true);
-    } else {
-      setFetching(true);
+    if (!connections?.length || period === "24h") return;
+    let controller;
+    async function refresh() {
+      if (document.hidden) return;
+      controller?.abort();
+      controller = new AbortController();
+      const { signal } = controller;
+      try {
+        const response = await fetch("/api/usage/stats?period=24h", { signal });
+        if (!response.ok) return;
+        const data = await response.json();
+        if (!signal.aborted) setLiveAccounts(data.byAccount || {});
+      } catch {}
     }
+    refresh();
+    const timer = setInterval(refresh, 30_000);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+      controller?.abort();
+    };
+  }, [connections, period]);
 
-    fetch(`/api/usage/stats?period=${period}`)
-      .then((r) => r.ok ? r.json() : null)
-      .then((data) => {
-        if (data) {
-          hasLoadedStats.current = true;
-          setStats((prev) => ({ ...prev, ...data }));
+  useEffect(() => {
+    let controller;
+    async function refresh(initial = false) {
+      if (!initial && document.hidden) return;
+      controller?.abort();
+      controller = new AbortController();
+      const { signal } = controller;
+      if (initial) {
+        if (isInitialLoad.current) setLoading(true);
+        else setFetching(true);
+        isInitialLoad.current = false;
+      }
+      try {
+        const response = await fetch("/api/usage/stats?period=" + period, { signal });
+        if (!response.ok) return;
+        const data = await response.json();
+        if (!signal.aborted) {
+          setStats((previous) => ({ ...previous, ...data }));
         }
-      })
-      .catch(() => {})
-      .finally(() => {
-        setLoading(false);
-        setFetching(false);
-      });
+      } catch {
+      } finally {
+        if (!signal.aborted) {
+          setLoading(false);
+          setFetching(false);
+        }
+      }
+    }
+    refresh(true);
+    const timer = setInterval(refresh, 30_000);
+    return () => {
+      clearInterval(timer);
+      controller?.abort();
+    };
   }, [period]);
 
   // SSE connection - real-time updates for activeRequests + recentRequests only
@@ -321,6 +306,7 @@ export default function UsageStats({ period: periodProp, setPeriod: setPeriodPro
     es.onmessage = (e) => {
       try {
         const data = JSON.parse(e.data);
+        setLivePending(data.pending?.byAccount ?? null);
         // Always merge only real-time fields, never overwrite full stats from REST
         setStats((prev) => {
           if (!prev) return prev;
@@ -332,13 +318,12 @@ export default function UsageStats({ period: periodProp, setPeriod: setPeriodPro
             pending: data.pending,
           };
         });
-        if (hasLoadedStats.current) setLoading(false);
       } catch (err) {
         console.error("[SSE CLIENT] parse error:", err);
       }
     };
 
-    es.onerror = () => setLoading(false);
+    es.onerror = () => setLivePending(null);
 
     return () => es.close();
   }, []);
@@ -505,28 +490,28 @@ export default function UsageStats({ period: periodProp, setPeriod: setPeriodPro
       {/* Overview cards */}
       {loading ? spinner : <OverviewCards stats={stats} />}
 
-      {loading ? spinner : (
-        <div className="grid min-w-0 grid-cols-1 items-stretch gap-4 lg:grid-cols-2">
-          <ProviderStatusList
-            providers={providers}
-            activeRequests={stats.activeRequests || []}
-            lastProvider={stats.recentRequests?.[0]?.provider || ""}
-            errorProvider={stats.errorProvider || ""}
+      {!loading && (
+        <div className="grid min-w-0 grid-cols-1 items-stretch gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+          <UsageChart period={period} />
+          <ProviderTopology
+            connections={connections}
+            byAccount={stats.byAccount}
+            liveAccounts={period === "24h" ? stats.byAccount : liveAccounts}
+            pending={livePending}
+            period={PERIODS.find((p) => p.value === period)?.label || period}
           />
-          <RecentRequests requests={stats.recentRequests || []} />
         </div>
       )}
-
-      {/* Token / Cost chart - sync period */}
-      {loading ? spinner : <UsageChart period={period} />}
 
       {/* Provider and model breakdown charts */}
       {!loading && (stats.byProvider || stats.byModel) && (
         <div className="grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-2">
-          <ProviderBarChart byProvider={stats.byProvider} />
+          <ProviderBarChart byProvider={stats.byProvider} connections={connections} />
           <TopModelsChart byModel={stats.byModel} />
         </div>
       )}
+
+      {!loading && <RecentRequests requests={stats.recentRequests || []} />}
 
       {/* Table with dropdown selector */}
       <div className="flex flex-col gap-3">

@@ -279,8 +279,10 @@ describe("undici keep-alive dead-socket protection & fresh-socket retry", () => 
 
     expect(out.response.status).toBe(200);
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(fetchMock.mock.calls[0][2]).toBeNull();
-    expect(fetchMock.mock.calls[1][2]).toEqual({ forceFreshSocket: true });
+    expect(fetchMock.mock.calls[0][2].forceFreshSocket).toBeUndefined();
+    expect(fetchMock.mock.calls[0][2].attemptBudget).toBeDefined();
+    expect(fetchMock.mock.calls[1][2].forceFreshSocket).toBe(true);
+    expect(fetchMock.mock.calls[1][2].attemptBudget).toBeDefined();
   });
 
   it("DefaultExecutor.transformRequest strips stream_options on non-streaming calls without mutating input body", async () => {

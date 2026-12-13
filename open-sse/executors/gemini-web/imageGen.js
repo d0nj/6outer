@@ -11,7 +11,7 @@ const IMAGE_TIMEOUT_MS = 120000;
 const FIRST_TOKEN_TIMEOUT_MS = 30000;
 const MIN_IMAGE_EDGE = 100;
 
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+import { sleep } from "../../handlers/imageProviders/_base.js";
 
 const READ_IMAGE_STATE = `(() => {
   const msgs = [...document.querySelectorAll('model-response, message-content')];

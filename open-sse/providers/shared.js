@@ -1,5 +1,6 @@
 import { setClaudeCliFallback } from "../utils/claudeCliVersion.js";
 import { platform, arch } from "os";
+import { randomUUID } from "node:crypto";
 // The version and the UA builder live in the MITM module (CJS): it also owns
 // the intercepted-client rewrite, so both layers share one source and cannot
 // drift. ESM importing CJS is natively supported; the reverse is not.
@@ -90,6 +91,16 @@ export function selectAnthropicBeta(model = "", body = null) {
 export function mergeAnthropicBeta(...values) {
   const flags = values.flatMap((v) => (typeof v === "string" ? v.split(",") : [])).map((f) => f.trim()).filter(Boolean);
   return [...new Set(flags)].join(",");
+}
+
+export function codebuddyHeaders(domain, headers = {}) {
+  const requestId = randomUUID().replace(/-/g, "");
+  headers["X-Request-ID"] = requestId;
+  headers["X-Conversation-ID"] = randomUUID();
+  headers["X-Conversation-Request-ID"] = requestId;
+  headers["X-Conversation-Message-ID"] = requestId;
+  if (domain) headers["X-Domain"] = domain;
+  return headers;
 }
 
 // Shared baseUrls

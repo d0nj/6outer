@@ -2,12 +2,6 @@
 // content, so handleComboChat can fall through to the next candidate instead of
 // returning a 200 that carries nothing.
 //
-// Why this exists: Gemini aborts a generation with finishReason MALFORMED_FUNCTION_CALL
-// (the model attempts a native function call the API can't serialize). Upstream still
-// returns HTTP 200 and streams a terminal frame with empty content, which the translator
-// maps to finish_reason "stop". The combo's HTTP-status check then logs "succeeded" and
-// the empty response reaches the client.
-//
 // The signal is STRUCTURAL, not an enum: "the stream ended and no content frame was ever
 // released". That covers MALFORMED_FUNCTION_CALL, any future Gemini abort reason, and a
 // stream that simply dies — with no reason vocabulary to keep in sync. The finish-reason
@@ -22,6 +16,8 @@ import { toOpenAIFinish } from "../translator/concerns/finishReason.js";
 import { FORMATS } from "../translator/formats.js";
 import { EMPTY_PEEK_DEADLINE_MS } from "../config/runtimeConfig.js";
 import { parseSSELine } from "../utils/stream.js";
+
+export const NO_RETRY_STREAM = Symbol("noRetryStream");
 
 // OpenAI chat content test. A chunk counts as content only if it carries
 // assistant output the caller can consume:
@@ -78,6 +74,23 @@ const RESPONSES_INCOMPLETE_FINISH = {
   [RESPONSES_INCOMPLETE_REASON.CONTENT_FILTER]: OPENAI_FINISH.CONTENT_FILTER,
   [RESPONSES_INCOMPLETE_REASON.MAX_OUTPUT_TOKENS]: OPENAI_FINISH.LENGTH,
 };
+function inspectGeminiResponse(obj) {
+  const response = obj.response && typeof obj.response === "object" && !Array.isArray(obj.candidates) ? obj.response : obj;
+  let content = false, finishReason = null;
+  for (const candidate of response.candidates || []) {
+    for (const part of candidate?.content?.parts || []) {
+      if (part.thought === true) continue;
+      if (nonEmptyString(part.text)) content = true;
+      if (part.functionCall || part.function_call) content = true;
+      if (part.inlineData?.data || part.inline_data?.data) content = true;
+    }
+    if (candidate?.finishReason) finishReason = candidate.finishReason === "MALFORMED_FUNCTION_CALL" ? candidate.finishReason : toOpenAIFinish(candidate.finishReason, FORMATS.GEMINI);
+  }
+  if (response?.promptFeedback?.blockReason) finishReason = OPENAI_FINISH.CONTENT_FILTER;
+  if (obj.error) finishReason = RESPONSES_STATUS.FAILED;
+  return { content, finishReason };
+}
+
 function inspectResponsesEvent(obj) {
   let content = false, finishReason = null;
   switch (obj.type) {
@@ -108,9 +121,26 @@ function inspectResponsesEvent(obj) {
 
 // Inspect one complete client-format SSE line (parsed with the shared parseSSELine) and report
 // whether it carries content and/or a finish reason. Non-data lines and "[DONE]" carry nothing.
+export const PEEK_SUPPORTED_FORMATS = new Set([
+  FORMATS.OPENAI,
+  FORMATS.OPENAI_RESPONSES,
+  FORMATS.CLAUDE,
+  FORMATS.GEMINI,
+  FORMATS.GEMINI_CLI,
+  FORMATS.ANTIGRAVITY,
+  FORMATS.VERTEX,
+]);
+
+export function isPeekSupportedFormat(format) {
+  return PEEK_SUPPORTED_FORMATS.has(format);
+}
+
 export function inspectSSELine(line) {
   const parsed = parseSSELine(line.trimStart());
   if (!parsed || parsed.done) return { content: false, finishReason: null };
+  if (Array.isArray(parsed.candidates) || (parsed.response && typeof parsed.response === "object" && Array.isArray(parsed.response.candidates))) {
+    return inspectGeminiResponse(parsed);
+  }
   if (typeof parsed.type === "string" && !Array.isArray(parsed.choices)) {
     return parsed.type.startsWith(RESPONSES_EVENT_PREFIX) ? inspectResponsesEvent(parsed) : inspectClaudeEvent(parsed);
   }
@@ -137,11 +167,10 @@ export function scanSSEBuffer(text, state = { sawContent: false, finishReason: n
 }
 
 // True when a finished, content-less stream should NOT be retried because the emptiness
-// is legitimate and would recur on every candidate (safety / recitation / blocklist /
-// prohibited-content). Everything else that finished empty is retryable.
+// is legitimate and would recur on every candidate. Everything else that finished empty is retryable.
 export function isNoRetryFinish(finishReason) {
   if (!finishReason) return false;
-  return NO_RETRY_EMPTY_FINISH.has(String(finishReason).toLowerCase());
+  return String(finishReason).toUpperCase() === "MALFORMED_FUNCTION_CALL" || NO_RETRY_EMPTY_FINISH.has(String(finishReason).toLowerCase());
 }
 
 // Peek a streaming Response body: read frames until the first content frame (→ "content"),
@@ -149,7 +178,7 @@ export function isNoRetryFinish(finishReason) {
 // possibly-valid slow stream). Returns the decision, the buffered head bytes, the live reader,
 // and — if the deadline fired mid-read — the still-pending read() (`pendingRead`) so the caller
 // can resume from it WITHOUT abandoning the chunk it will deliver.
-export async function peekStreamForContent(body, { deadlineMs = EMPTY_PEEK_DEADLINE_MS } = {}) {
+export async function peekStreamForContent(body, { deadlineMs = EMPTY_PEEK_DEADLINE_MS, signal = null } = {}) {
   const reader = body.getReader();
   const decoder = new TextDecoder();
   const headChunks = [];
@@ -159,25 +188,44 @@ export async function peekStreamForContent(body, { deadlineMs = EMPTY_PEEK_DEADL
   // Clamp: 0 / NaN / negative would otherwise disable the timeout and let a stalled-but-open
   // upstream hang the request forever in the hot path. There is no "disable" via this value.
   const validDeadline = Number.isFinite(deadlineMs) && deadlineMs > 0 ? deadlineMs : EMPTY_PEEK_DEADLINE_MS;
+  if (signal?.aborted) {
+    const err = new Error("Request aborted");
+    err.name = "AbortError";
+    return { outcome: "empty", timedOut: false, head: headChunks, reader, pendingRead: null, finishReason: null, error: err };
+  }
+  let abortHandler = null;
+  let abortResolve;
+  const abortPromise = new Promise((resolve) => { abortResolve = resolve; });
+  if (signal) {
+    abortHandler = () => abortResolve("__aborted__");
+    signal.addEventListener("abort", abortHandler, { once: true });
+  }
   let timer = null;
   const deadline = new Promise((resolve) => { timer = setTimeout(() => resolve("__deadline__"), validDeadline); });
-  const settle = (ret) => { if (timer) { clearTimeout(timer); timer = null; } return ret; };
+  const settle = (ret) => {
+    if (timer) { clearTimeout(timer); timer = null; }
+    if (signal && abortHandler) signal.removeEventListener?.("abort", abortHandler);
+    return ret;
+  };
 
   let pendingRead = null;
   while (true) {
     if (!pendingRead) pendingRead = reader.read();
     let res;
     try {
-      res = await Promise.race([pendingRead, deadline]);
+      res = await Promise.race([pendingRead, deadline, abortPromise]);
     } catch (err) {
       // Upstream errored mid-peek. Body is locked to this reader; hand it back so the caller
       // can reconstruct (the replay will surface the same error). The failed read is consumed.
       pendingRead = null;
       return settle({ outcome: state.sawContent ? "content" : "empty", timedOut: false, head: headChunks, reader, pendingRead: null, finishReason: state.finishReason, error: err });
     }
+    if (res === "__aborted__") {
+      const err = new Error("Request aborted");
+      err.name = "AbortError";
+      return settle({ outcome: state.sawContent ? "content" : "empty", timedOut: false, head: headChunks, reader, pendingRead, finishReason: state.finishReason, error: err });
+    }
     if (res === "__deadline__") {
-      // Fail-open: commit whatever we have. Hand the STILL-PENDING read to the caller so its
-      // chunk is replayed, not dropped (fixes the content-dropping deadline race).
       return settle({ outcome: "content", timedOut: true, head: headChunks, reader, pendingRead, finishReason: state.finishReason });
     }
     const { done, value } = res;

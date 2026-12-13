@@ -11,8 +11,7 @@
 
 import { proxyAwareFetch } from "../../utils/proxyFetch.js";
 import { getMimoAccountUsage } from "../../shared/mimoAccount.js";
-
-const USAGE_URL = "https://aistudio.xiaomimimo.com/open-apis/v1/user/usage";
+import { U } from "./shared.js";
 
 /**
  * @param {string|null|undefined} accessToken - sk- API key
@@ -51,7 +50,7 @@ export async function getXiaomiMimoUsage(accessToken = null, providerSpecificDat
 
   try {
     const response = await proxyAwareFetch(
-      USAGE_URL,
+      U("xiaomi-mimo").url,
       {
         method: "GET",
         headers: {

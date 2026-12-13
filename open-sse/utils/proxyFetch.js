@@ -381,13 +381,16 @@ async function getDispatcher(proxyUrl, insecure = false, forceFreshSocket = fals
 }
 
 function isBodyReplaySafe(body) {
-  return !(body && typeof body.getReader === "function" && body.locked);
+  if (body && typeof body.getReader === "function" && body.locked) return false;
+  if (typeof body === "string" || body == null) return true;
+  if (body instanceof Uint8Array || body instanceof ArrayBuffer) return true;
+  if (body instanceof URLSearchParams) return true;
+  if (typeof body === "object" && typeof body.pipe === "function") return false;
+  return true;
 }
 
-async function fetchWithTlsFallback(url, options, proxyUrl, forceFreshSocket = false) {
+async function fetchWithTlsFallback(url, options, proxyUrl, forceFreshSocket = false, attemptBudget = null) {
   try {
-    // Protocol adapters may need Node's HTTP/1 transport on the direct path.
-    // Keep proxy/no-proxy resolution and strict-proxy enforcement here.
     if (!proxyUrl && options.directFetch) return await options.directFetch(url, forceFreshSocket ? { ...options, forceFreshSocket } : options);
     const dispatcher = await getDispatcher(proxyUrl, false, forceFreshSocket);
     return await rawFetch(url, { ...options, dispatcher });
@@ -397,15 +400,12 @@ async function fetchWithTlsFallback(url, options, proxyUrl, forceFreshSocket = f
       if (!isBodyReplaySafe(options.body)) {
         throw err;
       }
-      // ponytail: in-memory insecure agent fallback for self-signed MITM corporate/antivirus certs
-      console.warn(`[ProxyFetch] TLS cert verification failed (${err.cause?.code || err.code}), retrying with insecure TLS: ${url}`);
+      if (attemptBudget && !attemptBudget.reserve("socketReplay")) throw err;
+      console.warn(`[ProxyFetch] TLS cert verification failed (${err.cause?.code || err.code}), retrying with insecure TLS`);
       const insecureDispatcher = await getDispatcher(proxyUrl, true, forceFreshSocket);
       return await rawFetch(url, { ...options, dispatcher: insecureDispatcher });
     }
 
-    // Stale keep-alive recovery: a pooled socket (direct, or a CONNECT tunnel through the
-    // proxy) died before returning headers. Replay once on the fresh-socket dispatcher
-    // instead of waiting out the connect timeout.
     if (
       !forceFreshSocket
       && !options.directFetch
@@ -414,8 +414,9 @@ async function fetchWithTlsFallback(url, options, proxyUrl, forceFreshSocket = f
       && isFreshSocketReplayEnabled()
       && isStaleSocketError(err)
     ) {
-      dbg("FETCH", `stale keep-alive socket (${err.cause?.code || err.code || err.message}), retrying on fresh socket: ${url}`);
-      return await fetchWithTlsFallback(url, options, proxyUrl, true);
+      if (attemptBudget && !attemptBudget.reserve("socketReplay")) throw err;
+      dbg("FETCH", `stale keep-alive socket (${err.cause?.code || err.code || err.message}), retrying on fresh socket: ${safeTargetHost(url)}`);
+      return await fetchWithTlsFallback(url, options, proxyUrl, true, attemptBudget);
     }
     throw err;
   }
@@ -509,6 +510,7 @@ export async function proxyAwareFetch(url, options = {}, proxyOptions = null) {
   const envProxyUrl = connectionProxyUrl ? null : normalizeProxyUrl(getEnvProxyUrl(targetUrl));
   const proxyUrl = connectionProxyUrl || envProxyUrl;
   const forceFreshSocket = proxyOptions?.forceFreshSocket === true || options?.forceFreshSocket === true;
+  const attemptBudget = proxyOptions?.attemptBudget || options?.attemptBudget || null;
 
   // Protocol adapters that own their transport (wreq-js TLS impersonation)
   // cannot use an undici dispatcher: they must drive the proxy themselves.
@@ -533,9 +535,8 @@ export async function proxyAwareFetch(url, options = {}, proxyOptions = null) {
   // MITM DNS bypass: for known MITM-intercepted hosts, resolve real IP to avoid DNS spoof
   if (shouldBypassMitmDns(targetUrl)) {
     if (proxyUrl) {
-      // Proxy resolves DNS externally (not affected by /etc/hosts) — use proxy directly
       try {
-        return await fetchWithTlsFallback(url, options, proxyUrl, forceFreshSocket);
+        return await fetchWithTlsFallback(url, options, proxyUrl, forceFreshSocket, attemptBudget);
       } catch (proxyError) {
         if (proxyOptions?.strictProxy === true) {
           throw new Error(`[ProxyFetch] Proxy required but failed (strictProxy=true): ${proxyError.message}`);
@@ -555,14 +556,14 @@ export async function proxyAwareFetch(url, options = {}, proxyOptions = null) {
 
   if (proxyUrl) {
     try {
-      return await fetchWithTlsFallback(url, options, proxyUrl, forceFreshSocket);
+      return await fetchWithTlsFallback(url, options, proxyUrl, forceFreshSocket, attemptBudget);
     } catch (proxyError) {
-      // If strictProxy is enabled, fail hard instead of falling back to direct
       if (proxyOptions?.strictProxy === true) {
         throw new Error(`[ProxyFetch] Proxy required but failed (strictProxy=true): ${proxyError.message}`);
       }
+      if (attemptBudget && !attemptBudget.reserve("socketReplay")) throw proxyError;
       console.warn(`[ProxyFetch] Proxy failed, falling back to direct: ${proxyError.message}`);
-      return fetchWithTlsFallback(url, options, null, forceFreshSocket);
+      return fetchWithTlsFallback(url, options, null, forceFreshSocket, attemptBudget);
     }
   }
 
@@ -586,7 +587,7 @@ export async function proxyAwareFetch(url, options = {}, proxyOptions = null) {
 
   // got-scraping disabled — use native fetch directly
   // (Re-enable per-host by wrapping with tryGotScrapingFetch when needed)
-  return fetchWithTlsFallback(url, options, null, forceFreshSocket);
+  return fetchWithTlsFallback(url, options, null, forceFreshSocket, attemptBudget);
 }
 
 /**

@@ -2,13 +2,15 @@
  * Shared combo (model combo) handling with fallback support
  */
 
+import { randomUUID } from "crypto";
 import { checkFallbackError, formatRetryAfter } from "./accountFallback.js";
 import { classifyClaudeError } from "../utils/claudeCloaking.js";
-import { unavailableResponse } from "../utils/error.js";
+import { unavailableResponse, errorResponse } from "../utils/error.js";
+import { resolveAttemptBudget, cancellableDelay, abortError } from "../config/attemptBudget.js";
 import { getCapabilitiesForModel } from "../providers/capabilities.js";
 import { parseModel } from "./model.js";
 import { extractTextContent } from "../translator/formats/gemini.js";
-import { peekStreamForContent, reconstructStream, isNoRetryFinish } from "./emptyFailover.js";
+import { peekStreamForContent, reconstructStream, isNoRetryFinish, NO_RETRY_STREAM } from "./emptyFailover.js";
 import {
   getStickyComboModel,
   setStickyComboModel,
@@ -19,10 +21,10 @@ import {
 // Peek a 2xx combo response for real content. Returns null for non-SSE responses (leave
 // them untouched). For SSE, returns { outcome: "content"|"empty", finishReason, response }
 // where `response` is a faithful replay of the original stream (head buffer + live reader).
-async function peekComboResponse(result, log) {
+async function peekComboResponse(result, log, signal = null) {
   const ct = (result.headers.get("content-type") || "").toLowerCase();
   if (!result.body || !ct.includes("text/event-stream")) return null;
-  const peeked = await peekStreamForContent(result.body);
+  const peeked = await peekStreamForContent(result.body, { signal });
   const response = new Response(reconstructStream(peeked.head, peeked.reader, peeked.pendingRead), {
     status: result.status,
     statusText: result.statusText,
@@ -406,7 +408,13 @@ export async function handleComboChat({
   sessionSticky = true,
   confidenceThreshold = 0.8,
   resolveSmartChoice = null,
+  logicalRequestId = null,
+  attemptBudget = null,
+  signal = null,
+  clientRawRequest = null,
 }) {
+  const resolvedLogicalRequestId = logicalRequestId || clientRawRequest?.logicalRequestId || randomUUID();
+  const budget = resolveAttemptBudget(attemptBudget || clientRawRequest?.attemptBudget, { logicalRequestId: resolvedLogicalRequestId });
   let rotatedModels = models;
   let activeStickyModel = null;
 
@@ -512,20 +520,27 @@ export async function handleComboChat({
 
   for (let i = 0; i < rotatedModels.length; i++) {
     const modelStr = rotatedModels[i];
+    if (signal?.aborted) throw abortError();
+    if (!budget.reserve("dispatch")) break;
     log.info("COMBO", `Trying model ${i + 1}/${rotatedModels.length}: ${modelStr}`);
     restoreThinkingFields(body, thinkingSnapshot);
 
     try {
-      const result = await handleSingleModel(body, modelStr);
+      const ctx = { logicalRequestId: resolvedLogicalRequestId, attemptBudget: budget, signal, clientRawRequest };
+      const wantsCtx = handleSingleModel.length >= 3 || /logicalRequestId|attemptBudget/.test(String(handleSingleModel));
+      const result = wantsCtx
+        ? await handleSingleModel(body, modelStr, ctx)
+        : await handleSingleModel(body, modelStr);
       
       // Success (2xx). A 2xx is necessary but NOT sufficient: Gemini aborts (e.g.
       // MALFORMED_FUNCTION_CALL) still return 200 and stream empty content, which would
       // otherwise be delivered as a successful empty answer with no failover.
       // Peek the stream for real content before committing to this candidate.
       if (result.ok) {
+        if (result[NO_RETRY_STREAM]) return result;
         let peeked = null;
         try {
-          peeked = await peekComboResponse(result, log);
+          peeked = await peekComboResponse(result, log, signal);
         } catch (peekErr) {
           // peekStreamForContent is written not to throw; if reconstruction/Response
           // construction ever does, result.body is already locked by getReader() and can no
@@ -651,13 +666,10 @@ export async function handleComboChat({
         continue;
       }
 
-      // For transient errors (503/502/504), wait for cooldown before falling through
-      // so a briefly-overloaded provider gets a chance to recover rather than being
-      // skipped immediately (fixes: combo falls through on transient 503)
       if (cooldownMs && cooldownMs > 0 && cooldownMs <= 5000 &&
           (result.status === 503 || result.status === 502 || result.status === 504)) {
         log.info("COMBO", `Model ${modelStr} transient ${result.status}, waiting ${cooldownMs}ms before next`);
-        await new Promise(r => setTimeout(r, cooldownMs));
+        try { await cancellableDelay(cooldownMs, signal); } catch (err) { if (err?.name === "AbortError") throw err; throw err; }
       }
 
       // Fallback to next model
@@ -665,7 +677,7 @@ export async function handleComboChat({
       if (!lastStatus) lastStatus = result.status;
       log.warn("COMBO", `Model ${modelStr} failed, trying next`, { status: result.status });
     } catch (error) {
-      // Catch unexpected exceptions to ensure fallback continues
+      if (error?.name === "AbortError" || signal?.aborted) throw error;
       if (comboStrategy === "smart" && sessionId && modelStr === activeStickyModel) {
         clearStickyComboSession(comboName, sessionId);
       }
@@ -700,10 +712,7 @@ export async function handleComboChat({
   }
 
   log.warn("COMBO", `All models failed | ${msg}`);
-  return new Response(
-    JSON.stringify({ error: { message: msg } }),
-    { status, headers: { "Content-Type": "application/json" } }
-  );
+  return errorResponse(status, msg);
 }
 
 /**
@@ -869,18 +878,30 @@ function collectPanel(calls, { minPanel, stragglerGraceMs, panelHardTimeoutMs })
  * @param {Object} [options.tuning] - Override FUSION_DEFAULTS (minPanel, grace, timeout)
  * @returns {Promise<Response>}
  */
-export async function handleFusionChat({ body, models, handleSingleModel, log, comboName, judgeModel, tuning }) {
+export async function handleFusionChat({ body, models, handleSingleModel, log, comboName, judgeModel, tuning, logicalRequestId = null, attemptBudget = null, signal = null, clientRawRequest = null }) {
+  const resolvedLogicalRequestId = logicalRequestId || clientRawRequest?.logicalRequestId || randomUUID();
+  const budget = resolveAttemptBudget(attemptBudget || clientRawRequest?.attemptBudget, { logicalRequestId: resolvedLogicalRequestId });
   const panel = Array.isArray(models) ? models.filter(Boolean) : [];
   if (panel.length === 0) {
-    return new Response(
-      JSON.stringify({ error: { message: "Fusion combo has no models" } }),
-      { status: 400, headers: { "Content-Type": "application/json" } }
-    );
+    return errorResponse(400, "Fusion combo has no models");
   }
 
-  // A single-model fusion has nothing to fuse — just answer directly.
+  const dispatch = async (b, m, isPanel = false) => {
+    if (signal?.aborted) throw abortError();
+    if (!budget.reserve("dispatch")) return errorResponse(503, "Request attempt budget exhausted");
+    const ctx = { logicalRequestId: resolvedLogicalRequestId, attemptBudget: budget, signal, clientRawRequest };
+    const wantsCtx = handleSingleModel.length >= 4 || /logicalRequestId|attemptBudget/.test(String(handleSingleModel));
+    let result;
+    if (isPanel) {
+      result = wantsCtx ? await handleSingleModel(b, m, true, ctx) : await handleSingleModel(b, m, true);
+    } else {
+      result = wantsCtx ? await handleSingleModel(b, m, undefined, ctx) : await handleSingleModel(b, m);
+    }
+    return result;
+  };
+
   if (panel.length === 1) {
-    return handleSingleModel(body, panel[0]);
+    return dispatch(body, panel[0]);
   }
 
   const cfg = { ...FUSION_DEFAULTS, ...(tuning || {}) };
@@ -903,7 +924,7 @@ export async function handleFusionChat({ body, models, handleSingleModel, log, c
   }
 
   const t0 = Date.now();
-  const calls = panel.map((m) => withTimeout(handleSingleModel(panelBody, m, true), cfg.panelHardTimeoutMs));
+  const calls = panel.map((m) => withTimeout(dispatch(panelBody, m, true), cfg.panelHardTimeoutMs));
   const settled = await collectPanel(calls, { ...cfg, minPanel });
   log.info("FUSION", `fan-out collected in ${Date.now() - t0}ms`);
 
@@ -933,20 +954,16 @@ export async function handleFusionChat({ body, models, handleSingleModel, log, c
   // 3. Degrade gracefully when the panel is too thin to fuse.
   if (answers.length === 0) {
     log.warn("FUSION", "All panel models failed");
-    return new Response(
-      JSON.stringify({ error: { message: "All fusion panel models failed" } }),
-      { status: 503, headers: { "Content-Type": "application/json" } }
-    );
+    return errorResponse(503, "All fusion panel models failed");
   }
   if (answers.length === 1) {
     log.info("FUSION", `Only ${answers[0].model} succeeded — answering directly (no fusion)`);
-    return handleSingleModel(body, answers[0].model);
+    return dispatch(body, answers[0].model);
   }
 
-  // 4. Judge analyzes + writes one final answer (streams to client if requested).
   const judgeBody = appendUserTurn(body, buildJudgePrompt(answers));
   log.info("FUSION", `Judging ${answers.length} answers with ${judge}`);
-  return handleSingleModel(judgeBody, judge);
+  return dispatch(judgeBody, judge);
 }
 
 export {

@@ -22,14 +22,14 @@
 // cost. Set NINEROUTER_BROWSER_POOL=off to fully disable.
 
 import { Buffer } from "node:buffer";
+import { CHROME_UA } from "../config/appConstants.js";
 import { loadRuntimeDep } from "./lazyRuntime.js";
 
 import { connectObscuraBrowser } from "./obscura.js";
 import { ensureVirtualDisplay, stopVirtualDisplay } from "./virtualDisplay.js";
 import { launchChromiumWithFallback } from "../executors/browserExecutableCheck.js";
 
-export const DEFAULT_USER_AGENT =
-  "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Safari/537.36";
+export const DEFAULT_USER_AGENT = CHROME_UA.linux149;
 
 export function isPoolEnabled() {
   const flag = process.env.NINEROUTER_BROWSER_POOL;

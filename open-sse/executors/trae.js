@@ -1,4 +1,5 @@
 import { BaseExecutor } from "./base.js";
+import { CHROME_UA } from "../config/appConstants.js";
 import { proxyAwareFetch } from "../utils/proxyFetch.js";
 import { PROVIDERS } from "../config/providers.js";
 
@@ -15,9 +16,7 @@ import { PROVIDERS } from "../config/providers.js";
 // Identity fields for common_params live in credentials.providerSpecificData.
 
 const STREAM_TIMEOUT_MS = parseInt(process.env.TRAE_STREAM_TIMEOUT_MS || "300000", 10);
-const TRAE_UA =
-  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 " +
-  "(KHTML, like Gecko) Chrome/149.0.0.0 Safari/537.36";
+const TRAE_UA = CHROME_UA.mac149;
 
 function flattenQuery(messages) {
   const parts = [];

@@ -126,9 +126,13 @@ vi.mock("../../open-sse/utils/clientDetector.js", () => ({
   isNativePassthrough: vi.fn(() => false),
 }));
 vi.mock("../../open-sse/utils/bypassHandler.js", () => ({ handleBypassRequest: vi.fn(() => null) }));
-vi.mock("../../open-sse/utils/stream.js", () => ({
-  createStreamController: vi.fn(() => ({ signal: undefined, handleComplete: vi.fn(), handleError: vi.fn() })),
-}));
+vi.mock("../../open-sse/utils/stream.js", async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    createStreamController: vi.fn(() => ({ signal: undefined, handleComplete: vi.fn(), handleError: vi.fn() })),
+  };
+});
 vi.mock("../../open-sse/translator/index.js", () => ({
   translateRequest: (_src, _tgt, model, body) => ({ ...body, model }),
   initTranslators: vi.fn(async () => {}),
@@ -175,6 +179,9 @@ vi.mock("../../open-sse/translator/concerns/systemPrompt.js", () => ({
 vi.mock("../../open-sse/handlers/chatCore/requestDetail.js", () => ({
   buildRequestDetail: vi.fn((d) => d),
   extractRequestConfig: vi.fn((body, stream) => ({ body, stream })),
+  saveUsageStats: vi.fn(),
+  newLogicalRequestId: vi.fn(() => "logical-1"),
+  newAttemptId: vi.fn(() => "attempt-1"),
 }));
 vi.mock("../../open-sse/handlers/chatCore/sseToJsonHandler.js", () => ({
   handleForcedSSEToJson: vi.fn(async () => null),

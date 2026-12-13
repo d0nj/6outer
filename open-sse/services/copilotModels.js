@@ -12,14 +12,14 @@
 
 import { proxyAwareFetch } from "../utils/proxyFetch.js";
 import { GITHUB_COPILOT } from "../config/appConstants.js";
+import { PROVIDERS } from "../providers/index.js";
+import { MODEL_CATALOG_TTL_MS } from "../config/runtimeConfig.js";
+import { createCatalogCache, createTimeoutSignal } from "./modelCatalog.js";
 import { refreshCopilotToken } from "./tokenRefresh.js";
 
-const MODELS_URL = "https://api.githubcopilot.com/models";
 const FETCH_TIMEOUT_MS = 10_000;
-const CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes per credential
 
-/** @type {Map<string, { expiresAt: number, models: any[] }>} */
-const catalogCache = new Map();
+const catalogCache = createCatalogCache(MODEL_CATALOG_TTL_MS.copilot);
 
 function cacheKey(credentials) {
   return credentials?.providerSpecificData?.copilotToken
@@ -40,14 +40,15 @@ function buildHeaders(token) {
 }
 
 async function fetchCatalogRaw(token, signal) {
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+  const { signal: fetchSignal, done } = createTimeoutSignal(signal, FETCH_TIMEOUT_MS);
+  const baseUrl = PROVIDERS.github?.baseUrl?.replace(/\/chat\/completions$/, "");
+  const modelsUrl = `${baseUrl}/models`;
   try {
-    const response = await proxyAwareFetch(MODELS_URL, {
+    const response = await proxyAwareFetch(modelsUrl, {
       method: "GET",
       headers: buildHeaders(token),
       cache: "no-store",
-      signal: signal || controller.signal,
+      signal: fetchSignal,
     });
     if (!response.ok) {
       const err = new Error(`Copilot /models returned ${response.status}`);
@@ -57,7 +58,7 @@ async function fetchCatalogRaw(token, signal) {
     const data = await response.json();
     return Array.isArray(data?.data) ? data.data : [];
   } finally {
-    clearTimeout(timeoutId);
+    done();
   }
 }
 
@@ -99,10 +100,9 @@ export async function resolveCopilotModels(credentials, options = {}) {
   }
 
   const key = cacheKey(credentials);
-  const now = Date.now();
   if (!options.forceRefresh) {
     const cached = catalogCache.get(key);
-    if (cached && cached.expiresAt > now) {
+    if (cached) {
       return { models: cached.models };
     }
   }
@@ -146,7 +146,7 @@ export async function resolveCopilotModels(credentials, options = {}) {
   const models = expandCatalog(raw);
   if (!models.length) return null;
 
-  catalogCache.set(key, { expiresAt: now + CACHE_TTL_MS, models });
+  catalogCache.set(key, { models });
   return { models };
 }
 

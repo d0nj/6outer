@@ -9,24 +9,29 @@ import { isMuseSparkModel } from "../providers/models/helpers.js";
 import { applyFingerprintTools } from "../utils/opencodeFingerprint.js";
 import { opencodeTlsFetch } from "../services/opencodeTlsClient.js";
 import { ANTHROPIC_API_VERSION } from "../providers/shared.js";
+import { normalizeResponsesInput } from "../translator/formats/responsesApi.js";
+import { resolveAttemptBudget, cancellableDelay } from "../config/attemptBudget.js";
 import {
-  normalizeResponsesInput,
-  clampResponsesCallId,
-  coerceResponsesArguments,
-  coerceResponsesOutput,
-} from "../translator/formats/responsesApi.js";
+  OPENCODE_SESSION_RE,
+  unstableRandom,
+  descendingTimeHex,
+  normalizeOpencodeSessionValue as normalizeSession,
+  nativeOpencodeSession as nativeSession,
+  baseOpencodeModelId as baseModelId,
+  normalizeOpencodeResponsesTools,
+  sanitizeOpencodeResponsesItems,
+  lowerOpencodeHeaders,
+} from "./opencodeShared.js";
+
+export { OPENCODE_SESSION_RE };
 
 // OpenCode v2 UA shape: opencode/<channel>/<version>/<client>. Upstream rejects
 // the v1 "opencode/1.18.x" form with 403 FreeTierError since 2026-10-14.
 // Keep in step with the current CLI release (2.1.4, 2026-10-23).
 const OPENCODE_UA = "opencode/latest/2.1.4/cli";
 const OPENCODE_CLIENT = "cli";
-const MAX_SESSION_LENGTH = 256;
-const MAX_TOOL_NAME_LEN = 128;
 const SESSION_HEADER = "x-opencode-session";
 const SESSION_FIELD = "_opencodeSession";
-export const OPENCODE_SESSION_RE = /^ses_[0-9a-f]{12}[0-9A-Za-z]{14}$/;
-const BASE62_CHARS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 
 // Free-lane load shedding: total attempts (first try + retries) and backoff.
 // Live bursts last ~20 s (a request that kept failing for 8 s succeeded at 19 s),
@@ -56,15 +61,6 @@ async function classifyRejection(response) {
   }
 }
 
-function sleep(ms, signal) {
-  return new Promise((resolve) => {
-    if (signal?.aborted) return resolve();
-    const onAbort = () => { clearTimeout(timer); resolve(); };
-    const timer = setTimeout(() => { signal?.removeEventListener?.("abort", onAbort); resolve(); }, ms);
-    signal?.addEventListener?.("abort", onAbort, { once: true });
-  });
-}
-
 function hasValidOpencodeVersion(ua) {
   const m = String(ua || "").match(/^opencode\/[a-z0-9-]+\/(\d+)\.\d+\.\d+\/[a-z0-9-]+$/i);
   return !!m && parseInt(m[1], 10) >= 2;
@@ -78,26 +74,6 @@ const MESSAGES_MODELS = new Set(["union-alpha"]);
 
 let lastTimestamp = 0;
 let counter = 0;
-
-function unstableRandom() {
-  const bytes = crypto.randomBytes(14);
-  let randomPart = "";
-  for (let i = 0; i < 14; i++) {
-    randomPart += BASE62_CHARS[bytes[i] % 62];
-  }
-  return randomPart;
-}
-
-// Session prefix = 12 hex of ~(timeMs * 0x1000 + counter), low 48 bits, like the CLI.
-// Upstream decodes it and rejects a non-small counter with 403 FreeTierError
-// (live probes: counter 0–16 pass, >=100 fail), so the counter must stay real.
-const SESSION_PREFIX_MASK = (1n << 48n) - 1n;
-
-function descendingTimeHex(time, counterValue) {
-  return (~(BigInt(time) * 0x1000n + BigInt(counterValue)) & SESSION_PREFIX_MASK)
-    .toString(16)
-    .padStart(12, "0");
-}
 
 export function generateSessionId(timestamp = Date.now()) {
   if (timestamp !== lastTimestamp) {
@@ -142,24 +118,6 @@ export function translateSessionId(sessionId, clientTool = "") {
   }
   translatedOpencodeSessions.set(key, { sessionId: translated, lastUsed: Date.now() });
   return translated;
-}
-
-function normalizeSession(value) {
-  if (typeof value !== "string") return null;
-  const normalized = value.trim();
-  if (!normalized || normalized.length > MAX_SESSION_LENGTH) return null;
-  return normalized;
-}
-
-function nativeSession(headers) {
-  if (!headers || typeof headers !== "object") return null;
-  for (const [key, value] of Object.entries(headers)) {
-    if (key.toLowerCase() === SESSION_HEADER) {
-      const normalized = normalizeSession(value);
-      if (normalized && OPENCODE_SESSION_RE.test(normalized)) return normalized;
-    }
-  }
-  return null;
 }
 
 // Upstream free-tier quota is accounted per session. Minting a fresh
@@ -260,11 +218,6 @@ function bodyHasSessionHints(body) {
   }
 }
 
-// Strip the thinking suffix "model(level)" so registry lookups hit the base id.
-function baseModelId(model) {
-  return String(model || "").replace(/\([^()]+\)\s*$/, "").trim();
-}
-
 function isResponsesModel(model) {
   const base = baseModelId(model);
   return RESPONSES_MODELS.has(base) || isMuseSparkModel(base);
@@ -306,69 +259,6 @@ function resolveOpencodeSession(body, credentials, providerSessionId, clientTool
   }
 
   return stableSessionId(credentials);
-}
-
-function normalizeResponsesTools(body) {
-  if (!Array.isArray(body.tools)) return;
-  const validNames = new Set();
-  body.tools = body.tools.filter((tool) => {
-    if (!tool || typeof tool !== "object" || Array.isArray(tool)) return false;
-    const fn = tool.function && typeof tool.function === "object" && !Array.isArray(tool.function) ? tool.function : null;
-    const rawName = typeof tool.name === "string" ? tool.name : (typeof fn?.name === "string" ? fn.name : "");
-    const name = rawName.trim();
-    if (!name) return false;
-    const description = typeof tool.description === "string" ? tool.description : (typeof fn?.description === "string" ? fn.description : "");
-    let parameters = (tool.parameters && typeof tool.parameters === "object" && !Array.isArray(tool.parameters))
-      ? tool.parameters
-      : (fn?.parameters && typeof fn.parameters === "object" && !Array.isArray(fn.parameters) ? fn.parameters : { type: "object", properties: {} });
-    if (parameters.type === "object" && !parameters.properties) parameters = { ...parameters, properties: {} };
-    for (const k of Object.keys(tool)) delete tool[k];
-    tool.type = "function";
-    tool.name = name.slice(0, MAX_TOOL_NAME_LEN);
-    if (description) tool.description = description;
-    tool.parameters = parameters;
-    validNames.add(tool.name);
-    return true;
-  });
-  if (body.tool_choice && typeof body.tool_choice === "object" && !Array.isArray(body.tool_choice)) {
-    if (body.tool_choice.type === "function") {
-      const n = typeof body.tool_choice.name === "string" ? body.tool_choice.name.trim() : "";
-      if (!n || !validNames.has(n)) delete body.tool_choice;
-    }
-  }
-}
-
-function sanitizeResponsesItems(body) {
-  if (!Array.isArray(body.input)) return;
-  body.input = body.input.filter((item) => {
-    if (!item || typeof item !== "object" || Array.isArray(item)) return true;
-    // Strip prior-turn reasoning items: OpenCode Free uses public/pooled credentials
-    // (`Bearer public`) routing to an upstream OpenAI/Console account pool.
-    // OpenAI Responses API strictly enforces that reasoning `encrypted_content`
-    // can only be decrypted by the exact caller/account that issued it; sending it
-    // across different accounts or rotating proxy relays triggers:
-    // [invalid_request_error] reasoning `encrypted_content` was not issued to this caller (400).
-    // Furthermore, under stateless mode (store=false), omitting encrypted_content
-    // causes OpenAI to reject the referenced reasoning item as "not found or was deleted".
-    // Dropping prior reasoning items allows multi-turn conversations and tool-calling
-    // loops to succeed cleanly.
-    if (item.type === "reasoning") return false;
-    delete item.encrypted_content;
-    delete item.reasoning_encrypted_content;
-    if (item.type === "function_call") {
-      if (!item.name || typeof item.name !== "string" || item.name.trim() === "") return false;
-      item.name = item.name.trim().slice(0, MAX_TOOL_NAME_LEN);
-      item.call_id = clampResponsesCallId(item.call_id);
-      item.arguments = coerceResponsesArguments(item.arguments);
-      return true;
-    }
-    if (item.type === "function_call_output") {
-      item.call_id = clampResponsesCallId(item.call_id);
-      item.output = coerceResponsesOutput(item.output);
-      return true;
-    }
-    return true;
-  });
 }
 
 function normalizeOpencodeReasoning(model, body) {
@@ -456,8 +346,8 @@ export class OpenCodeExecutor extends BaseExecutor {
       normalizeOpencodeReasoning(model, body);
       body.stream = true;
       body.store = false;
-      normalizeResponsesTools(body);
-      sanitizeResponsesItems(body);
+      normalizeOpencodeResponsesTools(body);
+      sanitizeOpencodeResponsesItems(body);
       // Free-tier fingerprint tools are required even when an agent client
       // already supplied tools. ZCode/Claude Code requests normally have
       // non-empty tool arrays; skipping cloaking here triggers 403 FreeTierError.
@@ -486,7 +376,8 @@ export class OpenCodeExecutor extends BaseExecutor {
     }, { signal: options.signal, proxyUrl });
     // wreq-js tunnels the proxy itself; adapters that cannot must stay on undici.
     directFetch.proxyCapable = true;
-    const run = () => super.execute({ ...args, credentials, directFetch });
+    const budget = resolveAttemptBudget(args.attemptBudget || args.proxyOptions?.attemptBudget, { logicalRequestId: args.logicalRequestId });
+    const run = () => super.execute({ ...args, credentials, directFetch, attemptBudget: budget });
 
     // The free lane sheds load with 429 "The inference service is overloaded.
     // Please try again later." even after the request passes the TLS gate, and
@@ -509,13 +400,15 @@ export class OpenCodeExecutor extends BaseExecutor {
       if (rejection !== "overload" || attempt >= OPENCODE_OVERLOAD_ATTEMPTS || args.signal?.aborted) {
         return result;
       }
+      if (!budget.reserve("dispatch")) {
+        args.log?.debug?.("RETRY", `OpenCode free lane overloaded, attempt budget exhausted (${budget.used}/${budget.used + budget.remaining})`);
+        return result;
+      }
       // Release the discarded 429 instead of leaving its stream half-read.
       result.response.body?.cancel?.().catch?.(() => {});
       args.log?.debug?.("RETRY", `OpenCode free lane overloaded, retry ${attempt}/${OPENCODE_OVERLOAD_ATTEMPTS - 1}`);
       const backoff = Math.min(OPENCODE_OVERLOAD_BASE_MS * attempt, OPENCODE_OVERLOAD_MAX_MS);
-      await sleep(backoff + Math.random() * 250, args.signal);
-      // Aborted mid-backoff: surface it the way a disconnect during the fetch does.
-      if (args.signal?.aborted) throw new DOMException("The operation was aborted.", "AbortError");
+      await cancellableDelay(backoff + Math.random() * 250, args.signal);
     }
   }
 
@@ -529,9 +422,7 @@ export class OpenCodeExecutor extends BaseExecutor {
   }
 
   buildHeaders(credentials, stream = true, url = "") {
-    const raw = credentials?.rawHeaders || {};
-    const lower = {};
-    for (const [k, v] of Object.entries(raw)) lower[k.toLowerCase()] = v;
+    const lower = lowerOpencodeHeaders(credentials?.rawHeaders);
 
     const downstreamUa = lower["user-agent"] || "";
     const isOpencodeDownstream = hasValidOpencodeVersion(downstreamUa);
@@ -556,3 +447,5 @@ export class OpenCodeExecutor extends BaseExecutor {
     return headers;
   }
 }
+
+export default OpenCodeExecutor;

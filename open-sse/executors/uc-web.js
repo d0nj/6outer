@@ -4,6 +4,8 @@
 // JWT is minted from Clerk per request; the account uid comes from the minted
 // token's claims. Ported from OmniRoute's uc persona paths.
 import { BaseExecutor } from "./base.js";
+import { CHROME_UA } from "../config/appConstants.js";
+import { buildCookieHeader } from "../utils/webCookieAuth.js";
 
 const UC_ORIGIN = "https://uncensored.com";
 const UC_CLERK_FAPI = "https://clerk.uncensored.com";
@@ -132,10 +134,6 @@ function decodeJwt(token) {
   } catch {
     return null;
   }
-}
-
-function buildCookieHeader(jar) {
-  return [...jar.entries()].map(([name, value]) => `${name}=${value}`).join("; ");
 }
 
 /** Read a `Set-Cookie` value for `name` from a fetch response. */
@@ -304,7 +302,7 @@ async function resolveImageBytes(ref, signal, log) {
   const dataMatch = /^data:[^;]*;base64,(.*)$/.exec(String(ref));
   if (dataMatch) return Buffer.from(dataMatch[1], "base64");
   if (/^https?:\/\//i.test(String(ref))) {
-    const res = await fetch(ref, { signal, headers: { Accept: "image/*", "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36" } });
+    const res = await fetch(ref, { signal, headers: { Accept: "image/*", "User-Agent": CHROME_UA.mac155 } });
     if (!res.ok) throw new Error(`input image download failed (HTTP ${res.status})`);
     return Buffer.from(await res.arrayBuffer());
   }

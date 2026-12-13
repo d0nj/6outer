@@ -6,7 +6,7 @@ import { liftReasoningAliases } from "../translator/concerns/reasoning.js";
 import { trackPendingRequest, appendRequestLog } from "@/lib/usageDb.js";
 import { extractUsage, mergeUsage, hasValidUsage, estimateUsage, logUsage, addBufferToUsage, filterUsageForFormat, COLORS } from "./usageTracking.js";
 import { restoreToolNames } from "./opencodeFingerprint.js";
-import { getOpenAIResponsesEventName, isOpenAIResponsesTerminalEvent, formatIncompleteOpenAIResponsesStreamFailure } from "./responsesStreamHelpers.js";
+import { getOpenAIResponsesEventName, isOpenAIResponsesTerminalEvent, formatIncompleteOpenAIResponsesStreamFailure, getOpenAIResponsesOutcome } from "./responsesStreamHelpers.js";
 import { dbg, isDebugEnabled } from "./debugLog.js";
 import { fallbackToolCallId } from "../translator/concerns/toolCall.js";
 import { buildErrorBody } from "./error.js";
@@ -47,6 +47,13 @@ const PENDING_COMPLETION_FLUSH_MS = 3000;
  * @param {function} options.onStreamComplete - Callback when stream completes (content, usage)
  * @param {string} options.apiKey - API key for usage tracking
  */
+export const STREAM_OUTCOME = {
+  COMPLETED: "completed",
+  FAILED: "failed",
+  ABORTED: "aborted",
+  DISCARDED: "discarded"
+};
+
 export function createSSEStream(options = {}) {
   const {
     mode = STREAM_MODE.TRANSLATE,
@@ -62,7 +69,11 @@ export function createSSEStream(options = {}) {
     onStreamComplete = null,
     apiKey = null,
     credentials = null,
-    suppressThoughtSummaries = false
+    suppressThoughtSummaries = false,
+    endpoint = null,
+    requestId = null,
+    attemptId = null,
+    logicalRequest = false
   } = options;
 
   let buffer = "";
@@ -98,9 +109,12 @@ export function createSSEStream(options = {}) {
   // Track Responses API event framing for same-format passthrough (codex)
   let currentOpenAIResponsesEvent = null;
   let openAIResponsesTerminalSeen = false;
+  let openAIResponsesOutcome = null;
   let openAIResponsesDoneSent = false;
-  let streamDoneSent = false;  // track duplicate [DONE] across transform + flush
+  let streamDoneSent = false;
   let finalized = false;
+  let finalizeOutcome = null;
+  let cancelRequested = false;
   let completionFlushTimer = null;
 
   // Lane quirk: upstream streams thinking under the OpenRouter aliases
@@ -111,10 +125,13 @@ export function createSSEStream(options = {}) {
 
   // Usage/logging tail, callable from transform() as well as flush(): a client that
   // closes right after the terminal event cancels the reader, and flush() never runs.
-  const finalizeStream = () => {
+  const finalizeStream = (outcome = STREAM_OUTCOME.COMPLETED) => {
     if (completionFlushTimer) { clearTimeout(completionFlushTimer); completionFlushTimer = null; }
+    if (outcome === STREAM_OUTCOME.ABORTED) cancelRequested = true;
     if (finalized) return;
+    if (outcome === STREAM_OUTCOME.COMPLETED && cancelRequested) return;
     finalized = true;
+    finalizeOutcome = outcome;
 
     const isPassthrough = mode === STREAM_MODE.PASSTHROUGH;
     let finalUsage = isPassthrough ? usage : state?.usage;
@@ -134,7 +151,7 @@ export function createSSEStream(options = {}) {
       onStreamComplete({
         content: accumulatedContent,
         thinking: accumulatedThinking
-      }, finalUsage, ttftAt);
+      }, finalUsage, ttftAt, { outcome, endpoint, requestId, attemptId, isLogicalRequest: logicalRequest });
     }
   };
 
@@ -152,7 +169,13 @@ export function createSSEStream(options = {}) {
     finalizeStream();
   };
 
-  return new TransformStream({
+  const cancelFinalize = () => finalizeStream(STREAM_OUTCOME.ABORTED);
+  const abortFinalize = () => finalizeStream(STREAM_OUTCOME.FAILED);
+
+  const pendingTrackClear = () => {
+    try { trackPendingRequest(model, provider, connectionId, false); } catch { }
+  };
+  const stream = new TransformStream({
     transform(chunk, controller) {
       if (!ttftAt) ttftAt = Date.now();
       const text = decoder.decode(chunk, { stream: true });
@@ -182,6 +205,7 @@ export function createSSEStream(options = {}) {
           let output;
           let injectedUsage = false;
           let responsesTerminal = false;
+          let responsesOutcome = STREAM_OUTCOME.COMPLETED;
 
           // Upstream already sent the sentinel; flush() must not append a second one.
           if (trimmed.startsWith("data:") && trimmed.slice(5).trim() === "[DONE]") streamDoneSent = true;
@@ -281,6 +305,7 @@ export function createSSEStream(options = {}) {
               }
 
               responsesTerminal = isOpenAIResponsesTerminalEvent(currentOpenAIResponsesEvent, parsed);
+              if (responsesTerminal) responsesOutcome = getOpenAIResponsesOutcome(currentOpenAIResponsesEvent, parsed) || STREAM_OUTCOME.COMPLETED;
 
               const isFinishChunk = parsed.choices?.[0]?.finish_reason;
               if (isFinishChunk && !hasValidUsage(parsed.usage)) {
@@ -316,8 +341,7 @@ export function createSSEStream(options = {}) {
 
           reqLogger?.appendConvertedChunk?.(output);
           controller.enqueue(sharedEncoder.encode(output));
-          // Responses clients (codex CLI) close on response.completed instead of [DONE]
-          if (responsesTerminal) finalizeStream();
+          if (responsesTerminal) finalizeStream(responsesOutcome);
           continue;
         }
 
@@ -338,6 +362,7 @@ export function createSSEStream(options = {}) {
 
         if (isOpenAIResponsesStream && isOpenAIResponsesTerminalEvent(openAIResponsesEventName, parsed)) {
           openAIResponsesTerminalSeen = true;
+          openAIResponsesOutcome = getOpenAIResponsesOutcome(openAIResponsesEventName, parsed) || STREAM_OUTCOME.COMPLETED;
         }
 
         // For Ollama: done=true is the final chunk with finish_reason/usage, must translate
@@ -418,8 +443,9 @@ export function createSSEStream(options = {}) {
           controller.enqueue(sharedEncoder.encode(output));
           currentOpenAIResponsesEvent = null;
           sseEmittedCount++;
-          // Responses clients (codex) close on response.completed instead of [DONE]
-          if (openAIResponsesTerminalSeen) finalizeStream();
+          if (openAIResponsesTerminalSeen) {
+            finalizeStream(openAIResponsesOutcome);
+          }
           continue;
         }
 
@@ -480,7 +506,7 @@ export function createSSEStream(options = {}) {
     flush(controller) {
       const evtSummary = Object.entries(eventTypeCounts).map(([k, v]) => `${k}=${v}`).join(",") || "none";
       dbg("SSE", `flush | provider=${provider} | model=${model} | recvLines=${sseLineCount} | emitted=${sseEmittedCount} | events=[${evtSummary}]`);
-      trackPendingRequest(model, provider, connectionId, false);
+      pendingTrackClear();
       try {
         const remaining = decoder.decode();
         if (remaining) buffer += remaining;
@@ -527,6 +553,10 @@ export function createSSEStream(options = {}) {
           // counts — so it has to go through.
           const isDoneSentinel = parsed?.done && targetFormat !== FORMATS.OLLAMA;
           if (parsed && !isDoneSentinel) {
+            if (targetFormat === FORMATS.OPENAI_RESPONSES && isOpenAIResponsesTerminalEvent(currentOpenAIResponsesEvent, parsed)) {
+              openAIResponsesTerminalSeen = true;
+              openAIResponsesOutcome = getOpenAIResponsesOutcome(currentOpenAIResponsesEvent, parsed) || STREAM_OUTCOME.COMPLETED;
+            }
             // Same accumulation the transform loop does, so finalizeStream() can
             // log a tail chunk's tokens instead of falling back to null.
             const extracted = extractUsage(parsed);
@@ -587,16 +617,24 @@ export function createSSEStream(options = {}) {
           streamDoneSent = true;
         }
 
-        finalizeStream();
+        finalizeStream(openAIResponsesOutcome || (keepsOpenAIResponsesFormat && openAIResponsesTerminalSeen ? STREAM_OUTCOME.FAILED : STREAM_OUTCOME.COMPLETED));
       } catch (error) {
         console.log("Error in flush:", error);
-        finalizeStream();
+        finalizeStream(STREAM_OUTCOME.FAILED);
       }
     }
   });
+
+  stream.finalize = (outcome = STREAM_OUTCOME.COMPLETED) => finalizeStream(outcome);
+  stream.abortFinalize = abortFinalize;
+  stream.cancelFinalize = cancelFinalize;
+  stream.isFinalized = () => finalized;
+  stream.finalizeOutcome = () => finalizeOutcome;
+  stream.discardFinalize = (outcome = STREAM_OUTCOME.DISCARDED) => finalizeStream(outcome);
+  return stream;
 }
 
-export function createSSETransformStreamWithLogger(targetFormat, sourceFormat, provider = null, reqLogger = null, toolNameMap = null, model = null, connectionId = null, body = null, onStreamComplete = null, apiKey = null, customToolNames = null, credentials = null, suppressThoughtSummaries = false) {
+export function createSSETransformStreamWithLogger(targetFormat, sourceFormat, provider = null, reqLogger = null, toolNameMap = null, model = null, connectionId = null, body = null, onStreamComplete = null, apiKey = null, customToolNames = null, credentials = null, suppressThoughtSummaries = false, meta = {}) {
   return createSSEStream({
     mode: STREAM_MODE.TRANSLATE,
     targetFormat,
@@ -611,11 +649,15 @@ export function createSSETransformStreamWithLogger(targetFormat, sourceFormat, p
     onStreamComplete,
     apiKey,
     credentials,
-    suppressThoughtSummaries
+    suppressThoughtSummaries,
+    endpoint: meta.endpoint || null,
+    requestId: meta.requestId || null,
+    attemptId: meta.attemptId || null,
+    logicalRequest: !!meta.logicalRequest
   });
 }
 
-export function createPassthroughStreamWithLogger(provider = null, reqLogger = null, model = null, connectionId = null, body = null, onStreamComplete = null, apiKey = null, toolNameMap = null) {
+export function createPassthroughStreamWithLogger(provider = null, reqLogger = null, model = null, connectionId = null, body = null, onStreamComplete = null, apiKey = null, toolNameMap = null, meta = {}) {
   return createSSEStream({
     mode: STREAM_MODE.PASSTHROUGH,
     provider,
@@ -625,7 +667,11 @@ export function createPassthroughStreamWithLogger(provider = null, reqLogger = n
     connectionId,
     body,
     onStreamComplete,
-    apiKey
+    apiKey,
+    endpoint: meta.endpoint || null,
+    requestId: meta.requestId || null,
+    attemptId: meta.attemptId || null,
+    logicalRequest: !!meta.logicalRequest
   });
 }
 // Parse SSE data line
@@ -934,25 +980,40 @@ export function createStreamController({ onDisconnect, onError, log, provider, m
  * @param {function} [onAbortTerminal] - Receives a human-readable abort
  * message and returns terminal SSE bytes to emit downstream.
  */
-export function createDisconnectAwareStream(transformStream, streamController, onAbortTerminal = null) {
+export function createDisconnectAwareStream(transformStream, streamController, onAbortTerminal = null, finalizeHooks = null) {
   const reader = transformStream.readable.getReader();
   const writer = transformStream.writable.getWriter();
   let terminalEmitted = false;
+  let pullError = null;
 
-  // Emit a synthesized terminal payload (e.g. Responses response.failed + [DONE]) once
   const emitTerminal = (controller) => {
     if (terminalEmitted || !onAbortTerminal) return;
     terminalEmitted = true;
     try {
       const bytes = onAbortTerminal();
       if (bytes) controller.enqueue(bytes);
-    } catch { /* best-effort terminal */ }
+    } catch { }
   };
 
-  return new ReadableStream({
+  const finalizeForError = (error) => {
+    const target = finalizeHooks?.transformStream || transformStream;
+    if (typeof target.abortFinalize === "function") target.abortFinalize();
+    else if (typeof target.finalize === "function") target.finalize(STREAM_OUTCOME.FAILED);
+    if (finalizeHooks?.onError) finalizeHooks.onError(error);
+  };
+
+  const finalizeForCancel = () => {
+    const target = finalizeHooks?.transformStream || transformStream;
+    if (typeof target.cancelFinalize === "function") target.cancelFinalize();
+    else if (typeof target.finalize === "function") target.finalize(STREAM_OUTCOME.ABORTED);
+    if (finalizeHooks?.onCancel) finalizeHooks.onCancel();
+  };
+
+  const stream = new ReadableStream({
     async pull(controller) {
       if (!streamController.isConnected()) {
         emitTerminal(controller);
+        try { finalizeForCancel(); } catch { }
         controller.close();
         return;
       }
@@ -967,15 +1028,17 @@ export function createDisconnectAwareStream(transformStream, streamController, o
         }
         controller.enqueue(value);
       } catch (error) {
+        pullError = error;
         const wasConnected = streamController.isConnected();
-        // Controller already closed = downstream ended; not an upstream error, skip noisy log.
         const msg0 = error?.message || "";
         const isControllerClosed = msg0.includes("already closed") || msg0.includes("Invalid state");
-        if (!isControllerClosed) streamController.handleError(error);
+        if (!isControllerClosed) {
+          try { streamController.handleError(error); } catch { }
+          try { finalizeForError(error); } catch { }
+        }
         reader.cancel().catch(() => {});
         writer.abort().catch(() => {});
 
-        // Treat network resets / socket hang up / abort as graceful close
         const msg = error?.message || "";
         const code = error?.code || error?.cause?.code || "";
         const isNetworkClose =
@@ -990,8 +1053,6 @@ export function createDisconnectAwareStream(transformStream, streamController, o
           code === "EPIPE" ||
           code === "UND_ERR_SOCKET";
 
-        // Graceful close on network/abort, or when a structured terminal is available
-        // (Responses passthrough prefers response.failed + [DONE] over a raw transport error)
         try {
           if (!wasConnected || isNetworkClose || onAbortTerminal) {
             emitTerminal(controller);
@@ -999,16 +1060,20 @@ export function createDisconnectAwareStream(transformStream, streamController, o
           } else {
             controller.error(error);
           }
-        } catch (e) { /* already closed or cancelled */ }
+        } catch (e) { }
       }
     },
 
     cancel(reason) {
-      streamController.handleDisconnect(reason || "cancelled");
+      try { streamController.handleDisconnect(reason || "cancelled"); } catch { }
+      try { finalizeForCancel(); } catch { }
       reader.cancel();
       writer.abort();
     }
   });
+
+  stream.pullError = () => pullError;
+  return stream;
 }
 
 /**
@@ -1027,7 +1092,7 @@ export function createDisconnectAwareStream(transformStream, streamController, o
  * @param {TransformStream} transformStream - Transform stream for SSE
  * @param {object} streamController - Stream controller from createStreamController
  */
-export function pipeWithDisconnect(providerResponse, transformStream, streamController, onAbortTerminal = null, stallTimeoutMs = STREAM_STALL_TIMEOUT_MS) {
+export function pipeWithDisconnect(providerResponse, transformStream, streamController, onAbortTerminal = null, stallTimeoutMs = STREAM_STALL_TIMEOUT_MS, finalizeHooks = null) {
   let stallTimer = null;
   let chunkCount = 0;
   let totalBytes = 0;
@@ -1038,12 +1103,20 @@ export function pipeWithDisconnect(providerResponse, transformStream, streamCont
   const clearStall = () => {
     if (stallTimer) { clearTimeout(stallTimer); stallTimer = null; }
   };
+  const onWatchdog = () => {
+    if (typeof transformStream.abortFinalize === "function") transformStream.abortFinalize();
+    else if (typeof transformStream.finalize === "function") transformStream.finalize(STREAM_OUTCOME.FAILED);
+    if (finalizeHooks?.onError) {
+      try { finalizeHooks.onError(new Error("stream stall timeout")); } catch { }
+    }
+  };
   const armStall = () => {
     clearStall();
     stallTimer = setTimeout(() => {
       stallTimer = null;
       abortMessage = "stream stall timeout";
       dbg(tag, `STALL TIMEOUT ${stallTimeoutMs}ms | chunks=${chunkCount} | bytes=${totalBytes} | sinceLast=${Date.now() - lastChunkAt}ms`);
+      try { onWatchdog(); } catch { }
       streamController.handleError?.(new Error("stream stall timeout"));
       streamController.abort?.();
     }, stallTimeoutMs);
@@ -1086,10 +1159,22 @@ export function pipeWithDisconnect(providerResponse, transformStream, streamCont
     .pipeThrough(upstreamTap)
     .pipeThrough(transformStream);
 
-  return createDisconnectAwareStream(
+  const disconnectStream = createDisconnectAwareStream(
     { readable: transformedBody, writable: { getWriter: () => ({ abort: () => Promise.resolve() }) } },
     wrappedController,
-    onAbortTerminal ? () => onAbortTerminal(abortMessage) : null
+    onAbortTerminal ? () => onAbortTerminal(abortMessage) : null,
+    { onError: finalizeHooks?.onError || null, onCancel: finalizeHooks?.onCancel || null, transformStream }
   );
+  disconnectStream.transformStream = transformStream;
+  disconnectStream.finalize = (outcome = STREAM_OUTCOME.COMPLETED) => {
+    if (typeof transformStream.finalize === "function") transformStream.finalize(outcome);
+  };
+  disconnectStream.discardFinalize = (outcome = STREAM_OUTCOME.DISCARDED) => {
+    if (typeof transformStream.discardFinalize === "function") transformStream.discardFinalize(outcome);
+    else if (typeof transformStream.finalize === "function") transformStream.finalize(outcome);
+  };
+  disconnectStream.isFinalized = () => (typeof transformStream.isFinalized === "function" ? transformStream.isFinalized() : false);
+  disconnectStream.finalizeOutcome = () => (typeof transformStream.finalizeOutcome === "function" ? transformStream.finalizeOutcome() : null);
+  return disconnectStream;
 }
 

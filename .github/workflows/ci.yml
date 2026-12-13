@@ -29,6 +29,9 @@ jobs:
       - name: Lint
         run: npm run lint
 
+      - name: Registry index sync
+        run: node scripts/generate-registry-index.mjs --check
+
       - name: Install test dependencies
         run: npm install --prefix tests --no-audit --no-fund
 

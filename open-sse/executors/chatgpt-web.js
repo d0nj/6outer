@@ -6,6 +6,7 @@
 // (the adapter rejects them upstream, matching the current upstream protocol).
 
 import { BaseExecutor } from "./base.js";
+import { CHROME_UA } from "../config/appConstants.js";
 import { randomUUID } from "node:crypto";
 import { executeChatGptWebCleanRoom, createDefaultSession, readStorageState, resolveChatGptWebChromeExecutable, buildChatGptWebOpenAiResponse } from "./chatgpt-web/adapter.js";
 import { generateChatGptWebImage } from "./chatgpt-web/imageGen.js";
@@ -18,7 +19,7 @@ export { isMissingBrowserExecutable } from "./browserExecutableCheck.js";
 
 const CHATGPT_WEB_URL = "https://chatgpt.com";
 const DEFAULT_USER_AGENT =
-  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Safari/537.36";
+  CHROME_UA.mac149;
 
 /** Resolve the session access token over HTTP, seeding the stored cookie jar. */
 async function fetchAccessToken({ storageState, userAgent, signal }) {

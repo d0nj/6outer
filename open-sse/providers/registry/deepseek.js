@@ -22,6 +22,9 @@ export default {
   transport: {
     baseUrl: "https://api.deepseek.com/chat/completions",
     validateUrl: "https://api.deepseek.com/models",
+    usage: {
+      url: "https://api.deepseek.com/user/balance",
+    },
     reasoningInject: {
       scope: "all",
     },

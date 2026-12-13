@@ -9,9 +9,9 @@ import https from "node:https";
 import { extractCookieValue, normalizeSessionCookieHeader, normalizeCookieHeaderInput } from "../utils/webCookieAuth.js";
 import { normalizeGeminiValidationCookie } from "../utils/geminiCookies.js";
 import { grokTlsFetch, GROK_TLS_USER_AGENT } from "./grokTlsClient.js";
+import { CHROME_UA } from "../config/appConstants.js";
 
-const UA =
-  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Safari/537.36";
+const UA = CHROME_UA.mac149;
 const TIMEOUT_MS = 15000;
 
 const OK = (email = "") => ({ ok: true, status: "valid", email });

@@ -10,10 +10,8 @@
  */
 
 import { proxyAwareFetch } from "../../utils/proxyFetch.js";
-import { parseResetTime, toFiniteNumber } from "./shared.js";
+import { parseResetTime, toFiniteNumber, U } from "./shared.js";
 import { buildKimiHeaders } from "../../config/appConstants.js";
-
-const USAGE_URL = "https://api.kimi.com/coding/v1/usages";
 
 const PLAN_LEVELS = {
   LEVEL_BASIC: "Moderato",
@@ -122,7 +120,7 @@ export async function getKimiUsage(
 
   try {
     const response = await proxyAwareFetch(
-      USAGE_URL,
+      U("kimi").url,
       {
         method: "GET",
         headers: {

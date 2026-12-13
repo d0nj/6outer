@@ -91,6 +91,9 @@ vi.mock("../../open-sse/translator/concerns/prefetch.js", () => ({
 vi.mock("../../open-sse/handlers/chatCore/requestDetail.js", () => ({
   buildRequestDetail: vi.fn((detail) => detail),
   extractRequestConfig: vi.fn((body, stream) => ({ body, stream })),
+  saveUsageStats: vi.fn(),
+  newLogicalRequestId: vi.fn(() => "logical-1"),
+  newAttemptId: vi.fn(() => "attempt-1"),
 }));
 
 vi.mock("../../open-sse/utils/error.js", () => ({

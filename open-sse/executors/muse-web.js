@@ -14,6 +14,8 @@
 import { createHash } from "node:crypto";
 import { normalizeCookieHeaderInput } from "../utils/webCookieAuth.js";
 import { BaseExecutor } from "./base.js";
+import { CHROME_UA } from "../config/appConstants.js";
+import { sleep } from "../handlers/imageProviders/_base.js";
 import { SSE_DONE, SSE_HEADERS_NO_BUFFER } from "../utils/sseConstants.js";
 import { isMissingBrowserExecutable, resolveSystemChromeExecutable } from "./browserExecutableCheck.js";
 import { acquireBrowserContext, releaseBrowserContext } from "../services/browserPool.js";
@@ -60,7 +62,6 @@ const IMAGE_TIMEOUT_MS = 240000;
 const VIDEO_TIMEOUT_MS = 600000;
 const MAX_CHAT_IMAGES = 8;
 
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
@@ -187,7 +188,7 @@ async function resolveImageRef(ref) {
     const r = await fetch(ref, {
       headers: {
         "User-Agent":
-          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36",
+          CHROME_UA.mac150,
         Accept: "image/*",
       },
     });

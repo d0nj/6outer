@@ -23,3 +23,5 @@ export class MistralExecutor extends DefaultExecutor {
     return { ...transformed, metadata: merged };
   }
 }
+
+export default MistralExecutor;

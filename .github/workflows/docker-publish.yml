@@ -59,7 +59,7 @@ jobs:
             }
             mode = "release";
             imageTag = version;
-            promoteLatest = "false";
+            promoteLatest = "true";
           } else {
             mode = "continuous";
             version = rootVersion;
@@ -118,7 +118,7 @@ jobs:
           exit 1
 
       - name: Promote verified image to latest
-        if: steps.meta.outputs.mode == 'continuous'
+        if: steps.meta.outputs.promote_latest == 'true'
         env:
           IMAGE: ghcr.io/${{ github.repository }}:${{ steps.meta.outputs.image_tag }}
         run: |
@@ -134,6 +134,6 @@ jobs:
         run: |
           echo "### Published image" >> "$GITHUB_STEP_SUMMARY"
           echo "- \`$IMAGE\` (mode: \`$MODE\`)" >> "$GITHUB_STEP_SUMMARY"
-          if [ "$MODE" = "continuous" ]; then
+          if [ "$MODE" = "release" ]; then
             echo "- Promoted \`ghcr.io/${{ github.repository }}:latest\` after smoke test" >> "$GITHUB_STEP_SUMMARY"
           fi

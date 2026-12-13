@@ -44,6 +44,9 @@ export default {
   transport: {
     baseUrl: "https://api.xiaomimimo.com/v1/chat/completions",
     validateUrl: "https://api.xiaomimimo.com/v1/models",
+    usage: {
+      url: "https://aistudio.xiaomimimo.com/open-apis/v1/user/usage",
+    },
   },
   // Multi-endpoint: pick the transport matching client sourceFormat to skip translation.
   transports: [

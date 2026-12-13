@@ -16,7 +16,7 @@ const POLL_TIMEOUT_MS = 240000;
 const CONTENT_POLICY_RE =
   /(content policy|violat(?:es|ed|ion)|can't create|cannot create|i can't generate|i cannot generate|not able to create|unable to create|safety)/i;
 
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+import { sleep } from "../../handlers/imageProviders/_base.js";
 
 class ChatGptWebImageError extends Error {
   constructor(message, status) {

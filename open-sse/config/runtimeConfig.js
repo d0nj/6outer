@@ -23,6 +23,14 @@ export const CACHE_TTL = {
   modelAlias: 3600  // 1 hour
 };
 
+export const MODEL_CATALOG_TTL_MS = {
+  copilot: 5 * 60 * 1000,
+  cursor: 5 * 60 * 1000,
+  kimchi: 5 * 60 * 1000,
+  kiro: 5 * 60 * 1000,
+  qoder: 60 * 60 * 1000,
+};
+
 // Memory management config
 export const MEMORY_CONFIG = {
   sessionTtlMs: 2 * 60 * 60 * 1000,
@@ -140,10 +148,16 @@ export const RETRY_CONFIG = {
   delayMs: 2000
 };
 
+export const REQUEST_ATTEMPT_BUDGET = {
+  maxAttempts: 30,
+  maxRateLimitRetries: 1,
+  retryAfterMaxMs: 15000
+};
+
 // Default retry config by status code: { attempts, delayMs }
 // Backward compat: if value is a number, treated as attempts with RETRY_CONFIG.delayMs
 export const DEFAULT_RETRY_CONFIG = {
-  429: { attempts: 0, delayMs: 0 },
+  429: { attempts: 1, delayMs: 1000 },
   502: { attempts: 3, delayMs: 3000 },
   503: { attempts: 3, delayMs: 2000 },
   504: { attempts: 2, delayMs: 3000 }

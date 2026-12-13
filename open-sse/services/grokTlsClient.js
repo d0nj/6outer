@@ -4,6 +4,7 @@
 // fingerprint even with valid sso+sso-rw+cf_clearance cookies. wreq-js sends
 // a Chrome-like handshake instead (browser profile chrome_146). The session's
 import { loadRuntimeDep } from "./lazyRuntime.js";
+import { CHROME_UA } from "../config/appConstants.js";
 // User-Agent must match the browser that earned the cf_clearance cookie —
 // callers send GROK_TLS_USER_AGENT with the pasted cookie header.
 //
@@ -13,9 +14,7 @@ import { loadRuntimeDep } from "./lazyRuntime.js";
 const GROK_TLS_BROWSER = "chrome_146";
 const GROK_TLS_OS = "macos";
 
-/** Must match the UA of the browser the pasted cf_clearance was issued to. */
-export const GROK_TLS_USER_AGENT =
-  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36";
+export const GROK_TLS_USER_AGENT = CHROME_UA.mac155;
 
 let sessionPromise = null;
 

@@ -25,7 +25,7 @@ const READ_REPLY_STATE = `(() => {
   };
 })()`;
 
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+import { sleep } from "../../handlers/imageProviders/_base.js";
 
 export async function readReplyState(page) {
   try {

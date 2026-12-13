@@ -4,6 +4,7 @@
 // guarded by a DeepSeekHashV1 proof-of-work header; auth is the `userToken` from
 // DeepSeek localStorage exchanged for a short-lived access token via /users/current.
 import { BaseExecutor } from "./base.js";
+import { CHROME_UA } from "../config/appConstants.js";
 import { ACCEPT_ENCODING } from "../utils/zstdCompat.js";
 import { SSE_DONE, SSE_HEADERS_NO_BUFFER } from "../utils/sseConstants.js";
 import { sseChunk } from "../utils/stream.js";
@@ -43,7 +44,7 @@ const FAKE_HEADERS = {
   Origin: DEEPSEEK_WEB_BASE,
   Referer: `${DEEPSEEK_WEB_BASE}/`,
   "User-Agent":
-    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Safari/537.36",
+    CHROME_UA.mac149,
   "X-Client-Bundle-Id": "com.deepseek.chat",
   "X-Client-Locale": "en-US",
   "X-Client-Platform": "web",
