@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.5](https://github.com/d0nj/6outer/compare/v0.6.4...v0.6.5) (2026-12-13)
+
+
+### Features
+
+* **font:** switch body/display to Nous stack (Mona Sans + Oswald) ([cd5f4ee](https://github.com/d0nj/6outer/commit/cd5f4eefea3266c4eb0461bd8e3ddba3e5a95442))
+
 ## [0.6.4](https://github.com/d0nj/6outer/compare/v0.6.3...v0.6.4) (2026-12-13)
 
 
