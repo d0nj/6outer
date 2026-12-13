@@ -150,16 +150,10 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="min-h-dvh flex items-center justify-center bg-bg lg-stage lg-app-shell p-4 relative overflow-hidden">
-      {/* Liquid ambient light */}
-      <div className="lg-ambient" aria-hidden="true">
-        <span className="lg-blob lg-blob-1" />
-        <span className="lg-blob lg-blob-2" />
-        <span className="lg-blob lg-blob-3" />
-      </div>
+    <div className="min-h-dvh flex items-center justify-center auth-page lg-stage">
       <div className="relative z-10 w-full max-w-md">
         <div className="text-center mb-8">
-          <h1 className="text-3xl font-bold text-primary mb-2">9Router</h1>
+          <h1 className="wordmark mb-4">6outer</h1>
           <p className="text-text-muted">
             {samlAvailable
               ? "Sign in with SAML 2.0 Single Sign-On"
@@ -239,7 +233,7 @@ export default function LoginPage() {
                   )}
                   {resetHint && (
                     <p className="text-xs text-text-muted">
-                      Forgot password? Open <code className="bg-sidebar px-1 rounded">9router</code> CLI on the host → <b>Settings</b> → <b>Reset Password to Default</b>.
+                      Forgot password? Open the 6outer CLI on the host → <b>Settings</b> → <b>Reset Password to Default</b>.
                     </p>
                   )}
                 </div>

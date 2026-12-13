@@ -17,7 +17,7 @@ docker run -d \
   ghcr.io/d0nj/6outer:latest
 ```
 
-Then open the dashboard at http://localhost:20128 and point OpenAI-compatible clients at the base URL `http://localhost:20128/v1`.
+Then open the dashboard at http://localhost:20128/dashboard and point OpenAI-compatible clients at the base URL `http://localhost:20128/v1`.
 
 Manage the container with:
 
@@ -83,9 +83,9 @@ npm i -g 9router
 9router
 ```
 
-The CLI package name is currently still `9router` (see `cli/package.json`); no rename has been applied yet. It requires Node.js >= 20.18.1.
+The CLI package is `6outer` (see `cli/package.json`). It requires Node.js >= 20.18.1.
 
-Once running, use `http://localhost:20128/v1` as the base URL for OpenAI-compatible clients, and open http://localhost:20128 for the dashboard. For example, list the available models through the local endpoint:
+Once running, use `http://localhost:20128/v1` as the base URL for OpenAI-compatible clients, and open http://localhost:20128/dashboard for the dashboard (the root URL serves the landing page). For example, list the available models through the local endpoint:
 
 ```bash
 curl http://localhost:20128/v1/models

@@ -494,7 +494,7 @@ export default function TokenSaverClient() {
       : "bg-warning/15 text-warning";
 
   return (
-    <div className="space-y-6 p-6">
+    <div className="space-y-6">
       <Card id="rtk">
         <div className="flex items-center justify-between mb-2">
           <h2 className="text-lg font-semibold flex items-center gap-2">
@@ -630,7 +630,7 @@ export default function TokenSaverClient() {
                 <button
                   onClick={handleInstallExtras}
                   disabled={extrasActionLoading}
-                  className="text-xs px-2.5 py-1 rounded bg-primary text-white hover:opacity-90 disabled:opacity-50"
+                  className="text-xs px-2.5 py-1 rounded bg-primary text-on-primary hover:opacity-90 disabled:opacity-50"
                 >
                   {extrasActionLoading
                     ? "Installing…"
@@ -687,7 +687,7 @@ export default function TokenSaverClient() {
                       type="button"
                       aria-pressed={cavemanLevel === lvl.id}
                       onClick={() => handleCavemanLevel(lvl.id)}
-                      className={`px-3 py-1.5 rounded-full text-xs font-medium border transition-colors ${
+                      className={`px-3 py-1.5 rounded-brand text-xs font-medium border transition-colors ${
                         cavemanLevel === lvl.id
                           ? "bg-primary/10 text-primary border-primary/40"
                           : "bg-transparent border-border text-text-muted hover:bg-surface-2"
@@ -740,7 +740,7 @@ export default function TokenSaverClient() {
                       type="button"
                       aria-pressed={ponytailLevel === lvl.id}
                       onClick={() => handlePonytailLevel(lvl.id)}
-                      className={`px-3 py-1.5 rounded-full text-xs font-medium border transition-colors ${
+                      className={`px-3 py-1.5 rounded-brand text-xs font-medium border transition-colors ${
                         ponytailLevel === lvl.id
                           ? "bg-primary/10 text-primary border-primary/40"
                           : "bg-transparent border-border text-text-muted hover:bg-surface-2"
@@ -1040,7 +1040,7 @@ export default function TokenSaverClient() {
               </Button>
               <p className="text-xs text-text-muted">
                 Installs the npm package <code className="font-mono">pxpipe-proxy</code> into
-                the 9Router data directory. May take a few minutes.
+                the 6outer data directory. May take a few minutes.
               </p>
             </div>
           ) : (

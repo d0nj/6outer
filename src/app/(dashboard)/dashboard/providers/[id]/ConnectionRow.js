@@ -285,7 +285,7 @@ export default function ConnectionRow({ connection, proxyPools, isOAuth, isFirst
                   style={proxyDropdownStyle}
                   id="row-proxy-menu"
                   role="menu"
-                  className="z-50 max-w-[78vw] min-w-[160px] overflow-y-auto rounded-[16px] lg-menu p-1.5"
+                  className="z-50 max-w-[78vw] min-w-[160px] overflow-y-auto rounded-brand lg-menu p-1.5"
                 >
                   <button
                     type="button"

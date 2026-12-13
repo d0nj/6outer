@@ -667,7 +667,7 @@ export function TtsExampleCard({ providerId }) {
             onChange={(e) => setModalSearch(e.target.value)}
             placeholder="Search language..."
             aria-label="Search language"
-            className="w-full px-3 py-2 text-sm border border-border rounded-[12px] lg-inset focus:outline-none focus:border-primary"
+            className="w-full px-3 py-2 text-sm border border-border rounded-brand lg-inset focus:outline-none focus:border-primary"
           />
           <div className="max-h-[50vh] overflow-y-auto">
             {modalError && <p role="alert" className="text-xs text-red-700 dark:text-red-400 px-2 py-1">{modalError}</p>}
@@ -681,7 +681,7 @@ export function TtsExampleCard({ providerId }) {
                     type="button"
                     aria-pressed={selectedLang === c.code}
                     onClick={() => handlePickLanguage(c)}
-                    className={`flex items-center justify-between w-full px-3 py-2 rounded-[10px] text-left hover:bg-surface-2 transition-colors ${
+                    className={`flex items-center justify-between w-full px-3 py-2 rounded-brand text-left hover:bg-surface-2 transition-colors ${
                       selectedLang === c.code ? "bg-primary/10 text-primary" : ""
                     }`}
                   >

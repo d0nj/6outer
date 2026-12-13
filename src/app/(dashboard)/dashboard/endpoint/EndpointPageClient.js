@@ -774,7 +774,7 @@ export default function APIPageClient({ machineId }) {
 
   if (loading) {
     return (
-      <div className="flex flex-col gap-8">
+      <div className="flex flex-col gap-5">
         <CardSkeleton />
         <CardSkeleton />
       </div>
@@ -784,16 +784,16 @@ export default function APIPageClient({ machineId }) {
   const currentEndpoint = baseUrl;
 
   return (
-    <div className="flex flex-col gap-8">
+    <div className="flex flex-col gap-5">
       {/* Endpoint Card */}
       <Card className="lg-pane">
-        <h2 className="text-lg font-semibold mb-4 flex items-center gap-2">
-          <span className="material-symbols-outlined text-primary">api</span>
+        <h2 className="text-xl font-semibold mb-5 flex items-center gap-2">
+          <span className="section-index">/01</span>
           API Endpoint
         </h2>
 
         {/* Endpoint rows */}
-        <div className="flex flex-col gap-2.5">
+        <div className="endpoint-rows">
           {/* Local */}
           <EndpointRow
             label="Local"
@@ -804,7 +804,7 @@ export default function APIPageClient({ machineId }) {
           />
           {/* Cloudflare Tunnel */}
           <div className="flex items-center gap-2">
-            <span className={`flex h-9 shrink-0 items-center text-xs font-mono min-w-[88px] ${
+            <span className={`flex h-9 shrink-0 items-center text-xs font-mono min-w-16 sm:min-w-[88px] ${
               tunnelEnabled ? "text-primary" : "text-text-muted"
             }`}>Tunnel</span>
             {tunnelEnabled && !tunnelLoading && tunnelReachable ? (
@@ -860,7 +860,7 @@ export default function APIPageClient({ machineId }) {
                   <span className="material-symbols-outlined text-sm">error</span>
                   {tunnelStatus.message}
                 </div>
-                <Button size="md" variant="primary" icon="cloud_upload" className="lg-btn-compact" onClick={() => setShowEnableTunnelModal(true)}>Enable</Button>
+                <Button size="md" variant="secondary" icon="cloud_upload" className="lg-btn-compact" onClick={() => setShowEnableTunnelModal(true)}>Enable</Button>
               </>
             ) : tunnelChecking ? (
               <>
@@ -879,7 +879,7 @@ export default function APIPageClient({ machineId }) {
             ) : (
               <Button
                 size="md"
-                variant="primary"
+                variant="secondary"
                 icon="cloud_upload"
                 className="lg-btn-compact"
                 onClick={() => {
@@ -900,7 +900,7 @@ export default function APIPageClient({ machineId }) {
           </div>
           {/* Tailscale */}
           <div className="flex items-center gap-2">
-            <span className={`flex h-9 shrink-0 items-center text-xs font-mono min-w-[88px] ${
+            <span className={`flex h-9 shrink-0 items-center text-xs font-mono min-w-16 sm:min-w-[88px] ${
               tsEnabled ? "text-primary" : "text-text-muted"
             }`}>Tailscale</span>
             {tsEnabled && !tsLoading && tsReachable ? (
@@ -966,12 +966,12 @@ export default function APIPageClient({ machineId }) {
                   <span className="material-symbols-outlined text-sm">error</span>
                   {tsStatus.message}
                 </div>
-                <Button size="md" variant="primary" icon="vpn_lock" className="lg-btn-compact" onClick={handleOpenTsModal}>Enable</Button>
+                <Button size="md" variant="secondary" icon="vpn_lock" className="lg-btn-compact" onClick={handleOpenTsModal}>Enable</Button>
               </>
             ) : (
               <Button
                 size="md"
-                variant="primary"
+                variant="secondary"
                 icon="vpn_lock"
                 onClick={() => {
                   if (isLoginUnsafe) {
@@ -980,7 +980,7 @@ export default function APIPageClient({ machineId }) {
                   }
                   handleOpenTsModal();
                 }}
-                className="lg-btn-compact bg-linear-to-r from-indigo-500 to-purple-500 hover:from-indigo-600 hover:to-purple-600 text-white!"
+                className="lg-btn-compact"
               >
                 Enable
               </Button>
@@ -1041,8 +1041,8 @@ export default function APIPageClient({ machineId }) {
       {/* API Keys */}
       <Card id="require-api-key" className="lg-pane">
         <div className="flex items-center justify-between mb-4">
-          <h2 className="text-lg font-semibold flex items-center gap-2">
-            <span className="material-symbols-outlined text-primary">vpn_key</span>
+          <h2 className="text-xl font-semibold flex items-center gap-2">
+            <span className="section-index">/02</span>
             API Keys
           </h2>
           {keys.length > 0 && (
@@ -1052,7 +1052,7 @@ export default function APIPageClient({ machineId }) {
           )}
         </div>
 
-        <div className="flex items-center justify-between pb-4 mb-4 border-b border-border">
+        <div className="flex items-center justify-between gap-4 pb-4 mb-4 border-b border-border">
           <div>
             <p className="font-medium">Require API key</p>
             <p className="text-sm text-text-muted">
@@ -1072,8 +1072,8 @@ export default function APIPageClient({ machineId }) {
         )}
 
         {keys.length === 0 ? (
-          <div className="text-center py-12">
-            <div className="inline-flex items-center justify-center w-16 h-16 rounded-full bg-primary/10 text-primary mb-4">
+          <div className="text-center py-6">
+            <div className="inline-flex items-center justify-center w-12 h-12 rounded-brand border border-border text-text-muted mb-4">
               <span className="material-symbols-outlined text-[32px]">vpn_key</span>
             </div>
             <p className="text-text-main font-medium mb-1">No API keys yet</p>
@@ -1244,7 +1244,7 @@ export default function APIPageClient({ machineId }) {
               onChange={(e) => setEditNote(e.target.value)}
               placeholder="What is this key used for?"
               maxLength={API_KEY_NOTE_MAX_LENGTH}
-              className="w-full resize-y rounded-[14px] lg-inset px-3.5 py-2.5 text-sm text-text-main placeholder-text-muted/70 focus:outline-none focus:ring-2 focus:ring-brand-500/25 focus:border-brand-500/40 transition-all duration-200 ease-out"
+              className="w-full resize-y rounded-brand lg-inset px-3.5 py-2.5 text-sm text-text-main placeholder-text-muted/70 focus:outline-none focus:ring-2 focus:ring-brand-500/25 focus:border-brand-500/40 transition-all duration-200 ease-out"
             />
             <p className="text-xs text-text-muted">{editNote.length}/{API_KEY_NOTE_MAX_LENGTH}</p>
           </div>
@@ -1313,7 +1313,7 @@ export default function APIPageClient({ machineId }) {
                   Cloudflare Tunnel
                 </p>
                 <p className="text-sm text-text-muted">
-                  Expose your local 9Router to the internet. No port forwarding, no static IP needed. Share endpoint URL with your team or use it in Cursor, Cline, and other AI tools from anywhere.
+                  Expose your local 6outer to the internet. No port forwarding, no static IP needed. Share endpoint URL with your team or use it in Cursor, Cline, and other AI tools from anywhere.
                 </p>
               </div>
             </div>

@@ -673,7 +673,7 @@ export default function ProfilePage() {
       const anchor = document.createElement("a");
       const stamp = new Date().toISOString().replace(/[.:]/g, "-");
       anchor.href = url;
-      anchor.download = `9router-backup-${stamp}.json`;
+      anchor.download = `6outer-backup-${stamp}.json`;
       document.body.appendChild(anchor);
       anchor.click();
       document.body.removeChild(anchor);
@@ -758,7 +758,7 @@ export default function ProfilePage() {
   };
 
   return (
-    <div className="max-w-2xl mx-auto px-4 sm:px-0">
+    <div className="max-w-4xl">
       <div className="flex flex-col gap-6">
         {/* Local Mode Info */}
         <Card>
@@ -772,7 +772,7 @@ export default function ProfilePage() {
                 <p className="text-sm text-text-muted">Running on your machine</p>
               </div>
             </div>
-            <div className="inline-flex p-1 rounded-full lg-inset w-full sm:w-auto">
+            <div className="inline-flex p-1 rounded-brand lg-inset w-full sm:w-auto">
               {["light", "dark", "system"].map((option) => (
                 <button
                   key={option}
@@ -780,9 +780,9 @@ export default function ProfilePage() {
                   aria-pressed={theme === option}
                   onClick={() => setTheme(option)}
                   className={cn(
-                    "flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1.5 rounded-full font-medium transition-all flex-1 sm:flex-initial",
+                    "flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1.5 rounded-brand font-medium transition-all flex-1 sm:flex-initial",
                     theme === option
-                      ? "bg-[#e56a4a] text-white shadow-sm"
+                      ? "lg-segment-active"
                       : "text-text-muted hover:text-text-main"
                   )}
                 >
@@ -839,7 +839,7 @@ export default function ProfilePage() {
         {/* Language */}
         <Card>
           <div className="flex items-center gap-3 mb-4">
-            <div className="size-10 rounded-lg bg-blue-500/10 text-blue-500 flex items-center justify-center shrink-0">
+            <div className="size-10 rounded-lg bg-info/10 text-info flex items-center justify-center shrink-0">
               <span className="material-symbols-outlined text-[20px]">language</span>
             </div>
             <h3 className="text-base sm:text-lg font-semibold">Language</h3>
@@ -891,9 +891,9 @@ export default function ProfilePage() {
                   </div>
                 )}
                 {/* {!settings.hasPassword && (
-                  <div className="p-3 rounded-lg bg-blue-500/10 border border-blue-500/20">
-                    <p className="text-sm text-blue-600 dark:text-blue-400">
-                      Setting password for the first time. Leave current password empty or use default: <code className="bg-blue-500/20 px-1 rounded">123456</code>
+                  <div className="p-3 rounded-lg bg-info/10 border border-border-strong/20">
+                    <p className="text-sm text-text-main">
+                      Setting password for the first time. Leave current password empty or use default: <code className="bg-info/20 px-1 rounded">123456</code>
                     </p>
                   </div>
                 )} */}
@@ -943,7 +943,7 @@ export default function ProfilePage() {
             onClick={() => setOidcExpanded((v) => !v)}
             className="w-full flex items-center gap-3 text-left"
           >
-            <div className="p-2 rounded-lg bg-indigo-500/10 text-indigo-500 shrink-0">
+            <div className="p-2 rounded-lg bg-surface-2 text-text-main shrink-0">
               <span className="material-symbols-outlined text-[20px]">lock_open</span>
             </div>
             <div className="flex-1 min-w-0">
@@ -969,15 +969,15 @@ export default function ProfilePage() {
               {/* SSO Protocol Switcher Tabs */}
               <div className="flex flex-col gap-2">
                 <label className="font-medium text-sm sm:text-base">SSO Protocol</label>
-                <div className="flex p-1 rounded-full lg-inset">
+                <div className="flex p-1 rounded-brand lg-inset">
                   <button
                     type="button"
                     aria-pressed={ssoTypeTab === "saml"}
                     onClick={() => setSsoTypeTab("saml")}
                     className={cn(
-                      "flex-1 py-1.5 px-3 rounded-full font-medium text-xs sm:text-sm transition-all text-center",
+                      "flex-1 py-1.5 px-3 rounded-brand font-medium text-xs sm:text-sm transition-all text-center",
                       ssoTypeTab === "saml"
-                        ? "bg-[#e56a4a] text-white shadow-sm"
+                        ? "lg-segment-active"
                         : "text-text-muted hover:text-text-main"
                     )}
                   >
@@ -988,9 +988,9 @@ export default function ProfilePage() {
                     aria-pressed={ssoTypeTab === "oidc"}
                     onClick={() => setSsoTypeTab("oidc")}
                     className={cn(
-                      "flex-1 py-1.5 px-3 rounded-full font-medium text-xs sm:text-sm transition-all text-center",
+                      "flex-1 py-1.5 px-3 rounded-brand font-medium text-xs sm:text-sm transition-all text-center",
                       ssoTypeTab === "oidc"
-                        ? "bg-[#e56a4a] text-white shadow-sm"
+                        ? "lg-segment-active"
                         : "text-text-muted hover:text-text-main"
                     )}
                   >
@@ -1290,7 +1290,7 @@ export default function ProfilePage() {
                         href={samlMetadataUrl}
                         target="_blank"
                         rel="noopener noreferrer"
-                        download="9router-sp-metadata.xml"
+                        download="6outer-sp-metadata.xml"
                         className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
                       >
                         <span className="material-symbols-outlined text-[16px]">download</span>
@@ -1349,7 +1349,7 @@ export default function ProfilePage() {
                     <div className="flex flex-col gap-2">
                       <label className="font-medium text-sm sm:text-base">Client ID</label>
                       <Input
-                        placeholder="9router-dashboard"
+                        placeholder="6outer-dashboard"
                         value={oidcForm.oidcClientId}
                         onChange={(e) => updateOidcForm("oidcClientId", e.target.value)}
                         disabled={loading || oidcLoading}
@@ -1435,7 +1435,7 @@ export default function ProfilePage() {
         {/* Routing Preferences */}
         <Card>
           <div className="flex items-center gap-3 mb-4">
-            <div className="p-2 rounded-lg bg-blue-500/10 text-blue-500 shrink-0">
+            <div className="p-2 rounded-lg bg-info/10 text-info shrink-0">
               <span className="material-symbols-outlined text-[20px]">route</span>
             </div>
             <h3 className="text-base sm:text-lg font-semibold">Routing Strategy</h3>
@@ -1526,7 +1526,7 @@ export default function ProfilePage() {
         {/* Network */}
         <Card>
           <div className="flex items-center gap-3 mb-4">
-            <div className="p-2 rounded-lg bg-purple-500/10 text-purple-500 shrink-0">
+            <div className="p-2 rounded-lg bg-surface-2 text-text-main shrink-0">
               <span className="material-symbols-outlined text-[20px]">wifi</span>
             </div>
             <h3 className="text-base sm:text-lg font-semibold">Network</h3>

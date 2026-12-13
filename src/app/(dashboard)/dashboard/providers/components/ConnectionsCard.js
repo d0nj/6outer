@@ -151,10 +151,10 @@ function ConnectionRow({ connection, proxyPools, isOAuth, isFirst, isLast, onMov
                 <span className="text-[10px] leading-tight">Proxy</span>
               </button>
               {showProxyDropdown && (
-                <div id="connection-proxy-menu" role="menu" className="absolute right-0 top-full mt-1 z-50 lg-menu rounded-[16px] p-1.5 min-w-[160px]">
-                  <button type="button" role="menuitem" onClick={() => handleSelectProxy("__none__")} className={`w-full text-left px-3 py-1.5 text-sm rounded-[10px] hover:bg-black/5 dark:hover:bg-white/5 ${!boundProxyPoolId ? "text-primary font-medium" : "text-text-main"}`}>None</button>
+                <div id="connection-proxy-menu" role="menu" className="absolute right-0 top-full mt-1 z-50 lg-menu rounded-brand p-1.5 min-w-[160px]">
+                  <button type="button" role="menuitem" onClick={() => handleSelectProxy("__none__")} className={`w-full text-left px-3 py-1.5 text-sm rounded-brand hover:bg-black/5 dark:hover:bg-white/5 ${!boundProxyPoolId ? "text-primary font-medium" : "text-text-main"}`}>None</button>
                   {(proxyPools || []).map((pool) => (
-                    <button type="button" role="menuitem" key={pool.id} onClick={() => handleSelectProxy(pool.id)} className={`w-full text-left px-3 py-1.5 text-sm rounded-[10px] hover:bg-black/5 dark:hover:bg-white/5 ${boundProxyPoolId === pool.id ? "text-primary font-medium" : "text-text-main"}`}>{pool.name}</button>
+                    <button type="button" role="menuitem" key={pool.id} onClick={() => handleSelectProxy(pool.id)} className={`w-full text-left px-3 py-1.5 text-sm rounded-brand hover:bg-black/5 dark:hover:bg-white/5 ${boundProxyPoolId === pool.id ? "text-primary font-medium" : "text-text-main"}`}>{pool.name}</button>
                   ))}
                 </div>
               )}

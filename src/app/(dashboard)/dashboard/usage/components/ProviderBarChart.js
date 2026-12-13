@@ -5,7 +5,6 @@ import PropTypes from "prop-types";
 import Card from "@/shared/components/Card";
 import { fmtCompactTokens } from "./tokenDisplay";
 
-const COLORS = ["#6366f1", "#14b8a6", "#f59e0b", "#ef4444", "#8b5cf6", "#06b6d4", "#10b981", "#f97316"];
 
 export default function ProviderBarChart({ byProvider }) {
   const [viewMode, setViewMode] = useState("tokens");
@@ -40,12 +39,12 @@ export default function ProviderBarChart({ byProvider }) {
     <Card className="flex min-w-0 flex-col gap-3 p-3 sm:p-4">
       <div className="flex items-center justify-between gap-2">
         <span className="text-sm font-semibold text-text-muted uppercase tracking-wide">By Provider</span>
-        <div className="grid grid-cols-2 items-center gap-1 rounded-full lg-inset p-1">
+        <div className="grid grid-cols-2 items-center gap-1 rounded-brand lg-inset p-1">
           <button
             type="button"
             aria-pressed={viewMode === "tokens"}
             onClick={() => setViewMode("tokens")}
-            className={`px-2.5 py-0.5 rounded-full text-xs font-medium transition-colors ${viewMode === "tokens" ? "bg-[#e56a4a] text-white shadow-sm" : "text-text-muted hover:text-text-main hover:bg-surface-2"}`}
+            className={`px-2.5 py-0.5 rounded-brand text-xs font-medium transition-colors ${viewMode === "tokens" ? "lg-segment-active" : "text-text-muted hover:text-text-main hover:bg-surface-2"}`}
           >
             Tokens
           </button>
@@ -53,7 +52,7 @@ export default function ProviderBarChart({ byProvider }) {
             type="button"
             aria-pressed={viewMode === "requests"}
             onClick={() => setViewMode("requests")}
-            className={`px-2.5 py-0.5 rounded-full text-xs font-medium transition-colors ${viewMode === "requests" ? "bg-[#e56a4a] text-white shadow-sm" : "text-text-muted hover:text-text-main hover:bg-surface-2"}`}
+            className={`px-2.5 py-0.5 rounded-brand text-xs font-medium transition-colors ${viewMode === "requests" ? "lg-segment-active" : "text-text-muted hover:text-text-main hover:bg-surface-2"}`}
           >
             Requests
           </button>
@@ -97,7 +96,7 @@ export default function ProviderBarChart({ byProvider }) {
             const barY = topPad + plotH - barH;
             return (
               <g key={i}>
-                <rect x={barX} y={barY} width={barW} height={barH} rx={4} fill={COLORS[i % COLORS.length]} fillOpacity={0.85}>
+                <rect x={barX} y={barY} width={barW} height={barH} rx={4} fill={i === 0 ? "var(--color-primary)" : "var(--color-text-muted)"} fillOpacity={0.85}>
                   <title>{`${d.name}: ${fmt(value)} ${label}`}</title>
                 </rect>
                 {(i % xStep === 0 || i === chartData.length - 1) && (

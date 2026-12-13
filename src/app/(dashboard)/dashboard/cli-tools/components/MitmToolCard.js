@@ -182,7 +182,7 @@ export default function MitmToolCard({
             )}
             {/* Info */}
             <div className="flex flex-col gap-0.5 text-[11px] text-text-muted px-1">
-              <p>Toggle DNS to redirect {tool.name} traffic through 9Router via MITM.</p>
+              <p>Toggle DNS to redirect {tool.name} traffic through 6outer via MITM.</p>
               {!dnsActive && (
                 <p className="text-amber-700 text-[10px] mt-1">
                   ⚠️ Enable DNS to edit model mappings
@@ -287,7 +287,7 @@ export default function MitmToolCard({
         }
       >
         <div className="flex flex-col gap-4">
-          <div className="flex items-start gap-3 p-3 bg-amber-500/10 border border-amber-500/30 rounded-[12px]">
+          <div className="flex items-start gap-3 p-3 bg-amber-500/10 border border-amber-500/30 rounded-brand">
             <span aria-hidden="true" className="material-symbols-outlined text-amber-700 dark:text-amber-400 text-[20px]">warning</span>
             <p className="text-xs text-text-muted">Required to modify /etc/hosts and flush DNS cache</p>
           </div>

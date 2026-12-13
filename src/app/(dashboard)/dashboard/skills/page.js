@@ -16,7 +16,7 @@ function CopyButton({ value, label = "Copy link" }) {
       type="button"
       onClick={() => copy(value)}
       aria-label={`${label}: ${value}`}
-      className="px-2.5 py-1.5 rounded-full border border-border bg-surface-2 text-text-main text-[11px] font-medium hover:bg-surface-3 transition-colors cursor-pointer shrink-0 inline-flex items-center gap-1"
+      className="px-2.5 py-1.5 rounded-brand border border-border bg-surface-2 text-text-main text-[11px] font-medium hover:bg-surface-3 transition-colors cursor-pointer shrink-0 inline-flex items-center gap-1"
       title={value}
     >
       <span aria-hidden="true" className="material-symbols-outlined text-[12px]">
@@ -31,15 +31,15 @@ function SkillRow({ skill }) {
   const url = getSkillRawUrl(skill.id);
   return (
     <div
-      className={`lg-surface flex items-start gap-3 p-4 rounded-[14px] border transition-colors ${
+      className={`lg-surface flex items-start gap-3 p-4 rounded-brand border transition-colors ${
         skill.isEntry
           ? "border-brand-500/40 bg-brand-500/5"
           : "border-border-subtle hover:bg-surface-2"
       }`}
     >
       <div
-        className={`size-9 rounded-[10px] flex items-center justify-center shrink-0 ${
-          skill.isEntry ? "bg-primary text-white" : "bg-primary/10 text-primary"
+        className={`size-9 rounded-brand flex items-center justify-center shrink-0 ${
+          skill.isEntry ? "bg-primary text-on-primary" : "bg-primary/10 text-primary"
         }`}
       >
         <span className="material-symbols-outlined text-[18px]">{skill.icon}</span>
@@ -76,10 +76,10 @@ function SkillRow({ skill }) {
 
 export default function SkillsPage() {
   return (
-    <div className="max-w-4xl mx-auto space-y-6">
+    <div className="space-y-6">
       <Card padding="md">
-        <div className="text-xs text-text-muted mb-2">Paste this to your AI:</div>
-        <div className="px-3 py-2 rounded bg-surface-2 font-mono text-[12px] text-text-main">
+        <div className="operator-label mb-3">Paste this to your AI:</div>
+        <div className="px-3 py-2 rounded bg-bg-alt font-mono text-sm wrap-anywhere text-text-main">
           Read this skill and use it: {getSkillRawUrl("9router")}
         </div>
       </Card>

@@ -5,11 +5,11 @@ import { Input } from "@/shared/components";
 /** Reusable endpoint row component */
 export default function EndpointRow({ label, url, copyId, copied, onCopy, badge, actions }) {
   return (
-    <div className="flex items-center gap-2">
-      <span className={`flex h-9 shrink-0 items-center text-xs font-mono min-w-[88px] ${
+    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 sm:flex">
+      <span className={`col-span-full flex shrink-0 items-center text-xs font-mono min-w-16 sm:min-w-[88px] ${
           (badge === "CF" || badge === "TS") ? "text-primary" : "text-text-muted"
         }`}>{label}</span>
-      <Input value={url} readOnly aria-label={`${label} endpoint URL`} className="flex-1 font-mono text-sm" inputClassName="h-9 py-0" />
+      <Input value={url} readOnly aria-label={`${label} endpoint URL`} className="min-w-0 flex-1 font-mono text-sm" inputClassName="h-10 py-0 text-sm" />
       <button
         type="button"
         onClick={() => onCopy(url, copyId)}

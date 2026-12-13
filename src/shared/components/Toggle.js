@@ -39,22 +39,20 @@ export default function Toggle({
         disabled={disabled}
         onClick={handleClick}
         className={cn(
-          "relative inline-flex shrink-0 cursor-pointer rounded-full",
+          "relative inline-flex shrink-0 cursor-pointer rounded-brand",
           "before:absolute before:-inset-2.5 before:content-['']",
-          "transition-all duration-300 [transition-timing-function:var(--lg-ease-spring)]",
-          "focus:outline-none focus:ring-2 focus:ring-brand-500/30",
-          checked ? "bg-brand-600" : "lg-inset",
+          "border border-border-strong transition-colors duration-150",
+          checked ? "border-primary bg-primary" : "bg-surface-2",
           sizes[size].track,
           disabled && "cursor-not-allowed"
         )}
       >
         <span
           className={cn(
-            "pointer-events-none inline-block rounded-full bg-white shadow-[0_1px_2px_rgba(0,0,0,0.20)]",
-            "transform transition duration-300 [transition-timing-function:var(--lg-ease-spring)]",
-            checked ? sizes[size].translate : "translate-x-0.5",
+            "pointer-events-none absolute top-1/2 left-px inline-block -translate-y-1/2 rounded-xs",
+            "transition-transform duration-150",
+            checked ? `${sizes[size].translate} bg-on-primary` : "bg-text-muted",
             sizes[size].thumb,
-            "mt-0.5"
           )}
         />
       </button>

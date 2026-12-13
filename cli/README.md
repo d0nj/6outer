@@ -54,7 +54,7 @@ docker run -d --name 9router -p 20128:20128 \
 
 Published images: `ghcr.io/d0nj/6outer` on [GHCR](https://github.com/d0nj/6outer/pkgs/container/9router) (multi-platform amd64/arm64).
 
-🎉 Dashboard opens at `http://localhost:20128`
+🎉 Dashboard opens at `http://localhost:20128/dashboard`
 
 **2. Connect a FREE provider (no signup needed):**
 

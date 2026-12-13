@@ -1,47 +1,24 @@
-"use client";
+import FlowAnimation from "./FlowAnimation";
 
 export default function HeroSection() {
   return (
-    <section className="relative pt-32 pb-20 px-6 min-h-[90vh] flex flex-col items-center justify-center overflow-hidden">
-      {/* Glow effect */}
-      <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[1000px] h-[500px] bg-[#e56a4a]/10 rounded-full blur-[120px] pointer-events-none"></div>
-      
-      <div className="relative z-10 max-w-4xl w-full text-center flex flex-col items-center gap-8">
-        {/* Version badge */}
-        <div className="inline-flex items-center gap-2 rounded-full border border-[#3a3a3a] bg-[#262626]/50 px-3 py-1 text-xs font-medium text-[#e56a4a]">
-          <span className="flex h-2 w-2 rounded-full bg-[#e56a4a] animate-pulse"></span>
-          v1.0 is now live
-        </div>
-
-        {/* Main heading */}
-        <h1 className="text-5xl md:text-7xl font-semibold leading-[1.1] tracking-tight">
-          One Endpoint for <br/>
-          <span className="text-[#e56a4a]">All AI Providers</span>
-        </h1>
-
-        {/* Description */}
-        <p className="text-lg md:text-xl text-white/60 max-w-2xl mx-auto font-light">
-          AI endpoint proxy with web dashboard - A JavaScript port of CLIProxyAPI. Works seamlessly with Claude Code, OpenAI Codex, Cline, RooCode, and other CLI tools.
+    <section aria-labelledby="landing-title" className="landing-wrap grid items-center gap-12 py-12 sm:py-20 lg:grid-cols-[1.05fr_1fr] lg:py-24">
+      <div className="min-w-0">
+        <p className="eyebrow mb-6"><span aria-hidden="true" className="eyebrow-marker" />Self-hosted AI gateway</p>
+        <h1 id="landing-title" className="display-title">One endpoint.<br />Many providers<span className="text-primary">.</span></h1>
+        <p className="mt-6 max-w-[43ch] text-base leading-relaxed text-text-muted sm:text-lg">
+          Point Claude Code, Codex, or your own client at 6outer. Connect providers, set up fallbacks, and see usage from one dashboard on your own server.
         </p>
-
-        {/* CTA Buttons */}
-        <div className="flex flex-wrap items-center justify-center gap-4 w-full">
-          <button className="h-12 px-8 rounded-lg bg-[#e56a4a] hover:bg-[#c24a2f] text-white text-base font-bold transition-all shadow-[var(--shadow-soft)] flex items-center gap-2">
-            <span className="material-symbols-outlined">rocket_launch</span>
-            Get Started
-          </button>
-          <a 
-            href="https://github.com/d0nj/6outer" 
-            target="_blank" 
-            rel="noopener noreferrer"
-            className="h-12 px-8 rounded-lg border border-[#3a3a3a] bg-[#262626] hover:bg-[#3a3a3a] text-white text-base font-bold transition-all flex items-center gap-2"
-          >
-            <span className="material-symbols-outlined">code</span>
-            View on GitHub
+        <div className="mt-8 flex flex-wrap items-center gap-3">
+          <a className="portal-action portal-action-primary" href="#get-started">
+            Get started <span className="material-symbols-outlined text-base" aria-hidden="true">south</span>
+          </a>
+          <a className="portal-action" href="https://github.com/d0nj/6outer">
+            View on GitHub <span className="material-symbols-outlined text-base" aria-hidden="true">north_east</span>
           </a>
         </div>
       </div>
+      <FlowAnimation />
     </section>
   );
 }
-

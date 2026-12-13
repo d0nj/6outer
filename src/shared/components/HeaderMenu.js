@@ -11,10 +11,10 @@ function MenuItem({ icon, label, onClick, trailing, danger }) {
       type="button"
       role="menuitem"
       onClick={onClick}
-      className={`flex items-center gap-3 w-full px-3.5 py-1.5 text-[13px] rounded-[10px] transition-colors ${
+      className={`flex w-full items-center gap-3 rounded-brand px-3.5 py-1.5 text-[13px] transition-colors ${
         danger
-          ? "text-red-700 dark:text-red-400 hover:bg-red-500/10"
-          : "text-text-main hover:bg-white/50 dark:hover:bg-white/8"
+          ? "text-danger hover:bg-danger/10"
+          : "text-text-main hover:bg-surface-2"
       }`}
     >
       <span aria-hidden="true" className={`material-symbols-outlined text-[18px] ${danger ? "" : "text-text-muted"}`}>
@@ -47,7 +47,7 @@ export default function HeaderMenu({ onLogout }) {
     setIsShuttingDown(true);
     try {
       await fetch("/api/version/shutdown", { method: "POST" });
-    } catch (e) {
+    } catch {
       // Expected to fail as server shuts down; ignore error
     }
     setIsShuttingDown(false);
@@ -108,7 +108,7 @@ export default function HeaderMenu({ onLogout }) {
           ref={triggerRef}
           type="button"
           onClick={() => setIsOpen((v) => !v)}
-          className="flex size-8 items-center justify-center rounded-full text-text-muted hover:text-text-main hover:bg-white/45 dark:hover:bg-white/8 transition-all"
+          className="grid size-8 place-items-center rounded-brand text-text-muted transition-colors hover:bg-surface-2 hover:text-text-main"
           title="Menu"
           aria-label={isOpen ? "Close menu" : "Open menu"}
           aria-haspopup="menu"
@@ -122,7 +122,7 @@ export default function HeaderMenu({ onLogout }) {
           <div
             ref={menuPanelRef}
             id="app-menu"
-            className="absolute right-0 top-full mt-2 w-60 lg-menu rounded-[16px] z-50 lg-materialize origin-top-right overflow-hidden p-1.5"
+            className="lg-menu lg-materialize absolute right-0 top-full z-50 mt-2 w-60 rounded-brand-lg p-1.5"
             role="menu"
             aria-label="App menu"
             onKeyDown={handleMenuKeyDown}

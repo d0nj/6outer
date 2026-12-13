@@ -105,7 +105,7 @@ export default function PricingModal({ isOpen, onClose, onSave }) {
         aria-modal="true"
         aria-label="Pricing Configuration"
         tabIndex={-1}
-        className="relative lg-glass-strong rounded-[28px] lg-materialize max-w-6xl w-full max-h-[90vh] overflow-hidden flex flex-col"
+        className="relative lg-surface rounded-brand lg-materialize max-w-6xl w-full max-h-[90vh] overflow-hidden flex flex-col"
       >
         {/* Header */}
         <div className="p-4 border-b border-border flex items-center justify-between">

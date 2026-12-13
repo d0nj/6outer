@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useId } from "react";
 import PropTypes from "prop-types";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -34,9 +34,28 @@ const systemItems = [
   { href: "/dashboard/skills", label: "Skills", icon: "extension" },
 ];
 
+const navItemClass = "lg-nav-item flex items-center gap-2.5 rounded-brand px-2.5 py-2 text-[13px] font-medium transition-colors";
+
+function SidebarLink({ item, active, onClose }) {
+  return (
+    <Link
+      href={item.href}
+      aria-current={active ? "page" : undefined}
+      onClick={onClose}
+      className={cn(navItemClass, active ? "lg-nav-active" : "text-text-muted hover:text-text-main")}
+    >
+      <span className="material-symbols-outlined shrink-0" aria-hidden="true">{item.icon}</span>
+      <span>{item.label}</span>
+    </Link>
+  );
+}
+
 export default function Sidebar({ onClose }) {
   const pathname = usePathname();
-  const [mediaOpen, setMediaOpen] = useState(false);
+  const isMediaRoute = pathname.startsWith("/dashboard/media-providers");
+  const [mediaExpanded, setMediaExpanded] = useState(null);
+  const mediaOpen = mediaExpanded ?? isMediaRoute;
+  const mediaSubnavId = useId();
   const [updateInfo, setUpdateInfo] = useState(null);
 
   const releaseUrl = updateInfo?.releaseUrl || "https://github.com/d0nj/6outer/releases";
@@ -60,226 +79,66 @@ export default function Sidebar({ onClose }) {
   };
 
   return (
-    <>
-      <aside aria-label="Sidebar" className="flex w-72 flex-col lg-glass-strong lg-pane rounded-[28px] overflow-hidden transition-colors duration-300 h-full">
-        {/* Traffic lights */}
-        <div className="flex items-center gap-2 px-5 pt-4 pb-1.5">
-          <div className="w-3 h-3 rounded-full bg-[#FF5F56]" />
-          <div className="w-3 h-3 rounded-full bg-[#FFBD2E]" />
-          <div className="w-3 h-3 rounded-full bg-[#27C93F]" />
+    <aside aria-label="Sidebar" className="flex h-full w-(--rail-width) max-w-[85vw] flex-col border-r border-border bg-sidebar">
+      <div className="flex min-h-25 shrink-0 items-center justify-between gap-3 border-b border-border px-5 py-5 lg:min-h-(--console-header-height)">
+        <div>
+          <Link href="/dashboard" onClick={onClose} className="wordmark">{APP_CONFIG.name}</Link>
+          <p className="eyebrow mt-3">Gateway console</p>
         </div>
-
-        {/* Logo */}
-        <div className="px-5 py-3 flex flex-col gap-2">
-          <Link href="/dashboard" className="flex items-center gap-3">
-            <div className="flex items-center justify-center size-9 rounded-[12px] bg-gradient-to-br from-brand-500 to-brand-700 ring-1 ring-black/5 dark:ring-white/10">
-              <span className="material-symbols-outlined text-white text-[20px]">hub</span>
-            </div>
-            <div className="flex flex-col">
-              <h1 className="text-lg font-semibold tracking-tight text-text-main">
-                {APP_CONFIG.name}
-              </h1>
-              <span className="text-xs text-text-muted">v{APP_CONFIG.version}</span>
-            </div>
-          </Link>
-          {updateInfo && (
-            <div className="flex flex-col gap-1.5 rounded p-1 -m-1">
-              <span className="text-xs font-semibold text-green-700 dark:text-amber-500">
-                ↑ New version available: v{updateInfo.latestVersion}
-              </span>
-              <div className="flex items-center gap-2">
-                <a
-                  href={releaseUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="px-2 py-1 rounded bg-green-700 hover:bg-green-800 dark:bg-amber-500 dark:hover:bg-amber-600 dark:text-[#1a1a1a] text-[11px] font-semibold transition-colors cursor-pointer"
-                >
-                  Update now
-                </a>
-                <a
-                  href={releaseUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  title="Open GitHub release"
-                  className="flex-1 text-left hover:opacity-80 transition-opacity cursor-pointer min-w-0"
-                >
-                  <code className="block text-[10px] text-green-700/80 dark:text-amber-400/70 font-mono truncate">
-                    {releaseUrl}
-                  </code>
-                </a>
-              </div>
-            </div>
-          )}
+        {onClose && (
+          <button type="button" onClick={onClose} className="grid size-8 place-items-center rounded-brand text-text-muted hover:bg-surface-2" aria-label="Close navigation">
+            <span className="material-symbols-outlined text-lg" aria-hidden="true">close</span>
+          </button>
+        )}
+      </div>
+      <nav aria-label="Main navigation" className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-4 pt-5">
+        <p className="eyebrow mb-2 px-2"><span aria-hidden="true" className="eyebrow-marker" />01 · Routing</p>
+        <div className="space-y-0.5">
+          {navItems.map((item) => <SidebarLink key={item.href} item={item} active={isActive(item.href)} onClose={onClose} />)}
         </div>
-
-        {/* Navigation */}
-        <nav aria-label="Main navigation" className="flex-1 px-3 py-1 space-y-0.5 overflow-y-auto custom-scrollbar">
-          {navItems.map((item) => (
-            <Link
-              key={item.href}
-              href={item.href}
-
-              aria-current={isActive(item.href) ? "page" : undefined}
-              onClick={onClose}
-              className={cn(
-                "lg-nav-item flex items-center gap-2.5 px-3 py-1 rounded-full transition-all group",
-                isActive(item.href)
-                  ? "lg-nav-active text-text-main"
-                  : "text-text-muted hover:text-text-main"
-              )}
-            >
-              <span
-                className={cn(
-                  "material-symbols-outlined text-[12px]",
-                  isActive(item.href) ? "fill-1" : "group-hover:text-primary transition-colors"
-                )}
-              >
-                {item.icon}
-              </span>
-              <span className="text-[13px] font-medium">{item.label}</span>
-            </Link>
-          ))}
-
-          {/* System section */}
-          <div className="pt-4 mt-2 space-y-0.5">
-            <p className="px-3 text-[11px] font-semibold text-text-muted uppercase tracking-wider mb-1.5">
-              System
-            </p>
-
-            {/* Media Providers accordion */}
-            <button
-              type="button"
-              aria-expanded={mediaOpen}
-              aria-controls="media-providers-subnav"
-              onClick={() => setMediaOpen((v) => !v)}
-              className={cn(
-                "w-full lg-nav-item flex items-center gap-2.5 px-3 py-1 rounded-full transition-all group",
-                pathname.startsWith("/dashboard/media-providers")
-                  ? "lg-nav-active text-text-main"
-                  : "text-text-muted hover:text-text-main"
-              )}
-            >
-              <span className="material-symbols-outlined text-[12px]">perm_media</span>
-              <span className="text-[13px] font-medium flex-1 text-left">Media Providers</span>
-              <span className="material-symbols-outlined text-[10px] transition-transform" style={{ transform: mediaOpen ? "rotate(180deg)" : "rotate(0deg)" }}>
-                expand_more
-              </span>
-            </button>
-            {mediaOpen && (
-              <div id="media-providers-subnav" className="pl-3">
-                {MEDIA_PROVIDER_KINDS.filter((k) => VISIBLE_MEDIA_KINDS.includes(k.id)).map((kind) => (
-                  <Link
-                    key={kind.id}
-                    href={`/dashboard/media-providers/${kind.id}`}
-                    onClick={onClose}
-                    className={cn(
-                      "lg-nav-item flex items-center gap-2 px-3.5 py-1 rounded-full transition-all group",
-                      pathname.startsWith(`/dashboard/media-providers/${kind.id}`)
-                        ? "lg-nav-active text-text-main"
-                        : "text-text-muted hover:text-text-main"
-                    )}
-                  >
-                    <span className="material-symbols-outlined text-[11px]">{kind.icon}</span>
-                    <span className="text-[13px]">{kind.label}</span>
-                  </Link>
-                ))}
-                <Link
-                  key={COMBINED_WEB_ITEM.id}
-                  href={COMBINED_WEB_ITEM.href}
-                  onClick={onClose}
-                  className={cn(
-                    "lg-nav-item flex items-center gap-2 px-3.5 py-1 rounded-full transition-all group",
-                    pathname.startsWith(COMBINED_WEB_ITEM.href)
-                      ? "lg-nav-active text-text-main"
-                      : "text-text-muted hover:text-text-main"
-                  )}
-                >
-                  <span className="material-symbols-outlined text-[11px]">{COMBINED_WEB_ITEM.icon}</span>
-                  <span className="text-[13px]">{COMBINED_WEB_ITEM.label}</span>
-                </Link>
-              </div>
-            )}
-
-            {systemItems.map((item) => (
-              <Link
-                key={item.href}
-                href={item.href}
-
-                aria-current={isActive(item.href) ? "page" : undefined}
-                onClick={onClose}
-                className={cn(
-                  "lg-nav-item flex items-center gap-2.5 px-3 py-1 rounded-full transition-all group",
-                  isActive(item.href)
-                    ? "lg-nav-active text-text-main"
-                    : "text-text-muted hover:text-text-main"
-                )}
-              >
-                <span
-                  className={cn(
-                    "material-symbols-outlined text-[12px]",
-                    isActive(item.href) ? "fill-1" : "group-hover:text-primary transition-colors"
-                  )}
-                >
-                  {item.icon}
-                </span>
-                <span className="text-[13px] font-medium">{item.label}</span>
-              </Link>
-            ))}
-
-            {/* Debug items (inside System section, before Settings) */}
-            {debugItems.map((item) => (
-              <Link
-                key={item.href}
-                href={item.href}
-
-                aria-current={isActive(item.href) ? "page" : undefined}
-                onClick={onClose}
-                className={cn(
-                  "lg-nav-item flex items-center gap-2.5 px-3 py-1 rounded-full transition-all group",
-                  isActive(item.href)
-                    ? "lg-nav-active text-text-main"
-                    : "text-text-muted hover:text-text-main"
-                )}
-              >
-                <span
-                  className={cn(
-                    "material-symbols-outlined text-[12px]",
-                    isActive(item.href) ? "fill-1" : "group-hover:text-primary transition-colors"
-                  )}
-                >
-                  {item.icon}
-                </span>
-                <span className="text-[13px] font-medium">{item.label}</span>
-              </Link>
-            ))}
-
-            {/* Settings */}
-            <Link
-              href="/dashboard/profile"
-              aria-current={isActive("/dashboard/profile") ? "page" : undefined}
-              onClick={onClose}
-              className={cn(
-                "lg-nav-item flex items-center gap-2.5 px-3 py-1 rounded-full transition-all group",
-                isActive("/dashboard/profile")
-                  ? "lg-nav-active text-text-main"
-                  : "text-text-muted hover:text-text-main"
-              )}
-            >
-              <span
-                className={cn(
-                  "material-symbols-outlined text-[12px]",
-                  isActive("/dashboard/profile") ? "fill-1" : "group-hover:text-primary transition-colors"
-                )}
-              >
-                settings
-              </span>
-              <span className="text-[13px] font-medium">Settings</span>
-            </Link>
+        <div className="mt-6 space-y-0.5 border-t border-border pt-6">
+          <p className="eyebrow mb-2 px-2"><span aria-hidden="true" className="eyebrow-marker" />02 · System</p>
+          <button
+            type="button"
+            aria-expanded={mediaOpen}
+            aria-controls={mediaSubnavId}
+            onClick={() => setMediaExpanded(!mediaOpen)}
+            className={cn(navItemClass, "w-full", isMediaRoute ? "lg-nav-active" : "text-text-muted hover:text-text-main")}
+          >
+            <span className="material-symbols-outlined shrink-0" aria-hidden="true">perm_media</span>
+            <span className="flex-1 text-left">Media Providers</span>
+            <span className={cn("material-symbols-outlined shrink-0 transition-transform", mediaOpen && "rotate-180")} aria-hidden="true">expand_more</span>
+          </button>
+          <div id={mediaSubnavId} hidden={!mediaOpen} className="sidebar-subnav ml-4 border-l border-border pl-2">
+            {MEDIA_PROVIDER_KINDS.filter((kind) => VISIBLE_MEDIA_KINDS.includes(kind.id)).map((kind) => {
+              const href = `/dashboard/media-providers/${kind.id}`;
+              return <SidebarLink key={kind.id} item={{ ...kind, href }} active={isActive(href)} onClose={onClose} />;
+            })}
+            <SidebarLink item={COMBINED_WEB_ITEM} active={isActive(COMBINED_WEB_ITEM.href)} onClose={onClose} />
           </div>
-        </nav>
-
-      </aside>
-    </>
+          {[...systemItems, ...debugItems, { href: "/dashboard/profile", label: "Settings", icon: "settings" }].map((item) => (
+            <SidebarLink key={item.href} item={item} active={isActive(item.href)} onClose={onClose} />
+          ))}
+        </div>
+      </nav>
+      <svg className="rail-weave" viewBox="0 0 248 120" aria-hidden="true" fill="none" stroke="currentColor">
+        {Array.from({ length: 33 }, (_, i) => (
+          <path key={i} d={`M-4 ${105 - i * 2}C84 ${118 + i * 2} 152 ${-90 + i * 8} 252 ${35 + i * 2}`} />
+        ))}
+      </svg>
+      <footer className="shrink-0 border-t border-border px-5 py-4">
+        {updateInfo && (
+          <a href={releaseUrl} target="_blank" rel="noopener noreferrer" className="mb-2 flex items-center gap-1.5 text-xs text-primary hover:underline">
+            Update to v{updateInfo.latestVersion}
+            <span className="material-symbols-outlined text-sm" aria-hidden="true">north_east</span>
+          </a>
+        )}
+        <div className="flex items-center justify-between gap-3">
+          <span className="font-mono text-xs text-text-muted">v{APP_CONFIG.version}</span>
+          <a href="https://github.com/d0nj/6outer" target="_blank" rel="noopener noreferrer" className="eyebrow hover:text-text-main">GitHub</a>
+        </div>
+      </footer>
+    </aside>
   );
 }
 

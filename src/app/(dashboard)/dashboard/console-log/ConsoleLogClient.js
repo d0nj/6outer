@@ -78,7 +78,7 @@ export default function ConsoleLogClient() {
         </div>
         <div
           ref={logRef}
-          role="log" aria-live="polite" className="bg-surface-2 rounded-b-[14px] p-4 text-xs font-mono h-[calc(100dvh-14rem)] min-h-[280px] overflow-y-auto"
+          role="log" aria-live="polite" className="bg-bg-alt rounded-b-brand-lg border-t border-border p-4 text-xs leading-relaxed font-mono h-[calc(100dvh-14rem)] min-h-[280px] overflow-y-auto"
         >
           {logs.length === 0 ? (
             <span className="text-text-muted">No console logs yet.</span>

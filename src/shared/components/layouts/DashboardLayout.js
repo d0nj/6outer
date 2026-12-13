@@ -1,41 +1,45 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { usePathname } from "next/navigation";
 import { useNotificationStore } from "@/store/notificationStore";
 import Sidebar from "../Sidebar";
 import Header from "../Header";
+import { useDialogBehavior } from "../Modal";
 
 function getToastStyle(type) {
   if (type === "success") {
     return {
-      wrapper: "border-green-500/30 [--lg-toast-tint:var(--color-green-500)] text-green-700 dark:text-green-400",
+      wrapper: "text-success",
       icon: "check_circle",
     };
   }
   if (type === "error") {
     return {
-      wrapper: "border-red-500/30 [--lg-toast-tint:var(--color-red-500)] text-red-600 dark:text-red-400",
+      wrapper: "text-danger",
       icon: "error",
     };
   }
   if (type === "warning") {
     return {
-      wrapper: "border-amber-500/30 [--lg-toast-tint:var(--color-amber-500)] text-amber-700 dark:text-amber-400",
+      wrapper: "text-warning",
       icon: "warning",
     };
   }
   return {
-    wrapper: "border-blue-500/30 [--lg-toast-tint:var(--color-blue-500)] text-blue-600 dark:text-blue-400",
+    wrapper: "text-info",
     icon: "info",
   };
 }
 
 export default function DashboardLayout({ children }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const sidebarRef = useRef(null);
   const pathname = usePathname();
   const notifications = useNotificationStore((state) => state.notifications);
   const removeNotification = useNotificationStore((state) => state.removeNotification);
+
+  useDialogBehavior({ isOpen: sidebarOpen, onClose: () => setSidebarOpen(false), panelRef: sidebarRef });
 
   // Preload heavy usage charts in background when browser is idle
   useEffect(() => {
@@ -57,31 +61,23 @@ export default function DashboardLayout({ children }) {
 
   useEffect(() => {
     if (!sidebarOpen) return;
-    document.documentElement.classList.add("lg-sidebar-open");
-    const handleEscape = (event) => {
-      if (event.key === "Escape") setSidebarOpen(false);
+    const desktop = window.matchMedia("(min-width: 64rem)");
+    const closeOnDesktop = (event) => {
+      if (event.matches) setSidebarOpen(false);
     };
-    document.addEventListener("keydown", handleEscape);
-    return () => {
-      document.documentElement.classList.remove("lg-sidebar-open");
-      document.removeEventListener("keydown", handleEscape);
-    };
+    desktop.addEventListener("change", closeOnDesktop);
+    return () => desktop.removeEventListener("change", closeOnDesktop);
   }, [sidebarOpen]);
 
   return (
     <div className="flex h-dvh w-full overflow-hidden bg-bg lg-stage lg-dashboard lg-app-shell">
-      <div className="lg-ambient" aria-hidden="true">
-        <span className="lg-blob lg-blob-1" />
-        <span className="lg-blob lg-blob-2" />
-        <span className="lg-blob lg-blob-3" />
-      </div>
       <div className="lg-toast-region fixed z-[80] flex w-[min(92vw,380px)] flex-col gap-2">
         {notifications.map((n) => {
           const style = getToastStyle(n.type);
           return (
             <div
               key={n.id}
-              className={`lg-toast lg-materialize rounded-[18px] border px-3.5 py-2.5 ${style.wrapper}`}
+              className={`lg-toast lg-materialize rounded-brand-lg px-3.5 py-2.5 ${style.wrapper}`}
             >
               <div className="flex items-start gap-2">
                 <span className="material-symbols-outlined text-[18px] leading-5">{style.icon}</span>
@@ -114,13 +110,19 @@ export default function DashboardLayout({ children }) {
       )}
 
       {/* Sidebar - Desktop */}
-      <div className="hidden lg:flex p-3 pr-0">
+      <div className="hidden shrink-0 lg:flex">
         <Sidebar />
       </div>
 
       {/* Sidebar - Mobile */}
       <div
-        className={`lg-mobile-sidebar fixed inset-y-0 left-0 z-50 p-3 transform lg:hidden transition-transform duration-500 [transition-timing-function:var(--lg-ease-spring)] ${
+        ref={sidebarRef}
+        inert={!sidebarOpen}
+        role="dialog"
+        aria-modal={sidebarOpen || undefined}
+        aria-label="Navigation"
+        tabIndex={-1}
+        className={`lg-mobile-sidebar fixed inset-y-0 left-0 z-50 transform transition-transform duration-200 lg:hidden ${
           sidebarOpen ? "translate-x-0" : "-translate-x-[110%]"
         }`}
       >
@@ -128,9 +130,9 @@ export default function DashboardLayout({ children }) {
       </div>
 
       {/* Main content */}
-      <main className="flex flex-col flex-1 h-full min-w-0 relative transition-colors duration-300 isolate p-3">
+      <main inert={sidebarOpen} className="relative isolate flex h-full min-w-0 flex-1 flex-col">
         <Header onMenuClick={() => setSidebarOpen(true)} />
-        <div className={`lg-scroll-region flex-1 overflow-y-auto custom-scrollbar ${pathname === "/dashboard/basic-chat" ? "" : "px-2 pb-8 pt-4 lg:px-4 lg:pt-5"} ${pathname === "/dashboard/basic-chat" ? "flex flex-col overflow-hidden" : ""}`}>
+        <div className={`lg-scroll-region min-h-0 flex-1 ${pathname === "/dashboard/basic-chat" ? "flex flex-col overflow-hidden" : "overflow-y-auto px-(--space-gutter) pb-8 pt-5 lg:pt-8"}`}>
           <div className={`${pathname === "/dashboard/basic-chat" ? "flex-1 w-full h-full flex flex-col" : "max-w-7xl mx-auto"}`}>{children}</div>
         </div>
       </main>

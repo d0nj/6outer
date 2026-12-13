@@ -149,7 +149,7 @@ function Section({ title, icon, kind, providers, connections, combos, onCreateCo
           No providers.
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+        <div className="provider-matrix">
           {providers.map((p) => (
             <ProviderCard key={p.id} provider={p} kind={kind} connections={connections} onToggle={onToggleProvider} />
           ))}

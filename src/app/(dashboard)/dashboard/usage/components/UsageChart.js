@@ -15,9 +15,9 @@ const VIEW_MODES = [
 ];
 
 const VIEW_CONFIG = {
-  tokens:   { dataKey: "tokens",   color: "#6366f1", gradId: "gradTokens",   formatter: fmtCompactTokens, label: "Tokens" },
-  requests: { dataKey: "requests", color: "#14b8a6", gradId: "gradRequests", formatter: fmtRequests, label: "Requests" },
-  cost:     { dataKey: "cost",     color: "#f59e0b", gradId: "gradCost",     formatter: fmtCost,     label: "Cost" },
+  tokens:   { dataKey: "tokens",   color: "var(--color-primary)", gradId: "gradTokens",   formatter: fmtCompactTokens, label: "Tokens" },
+  requests: { dataKey: "requests", color: "var(--color-primary)", gradId: "gradRequests", formatter: fmtRequests, label: "Requests" },
+  cost:     { dataKey: "cost",     color: "var(--color-primary)", gradId: "gradCost",     formatter: fmtCost,     label: "Cost" },
 };
 
 export default function UsageChart({ period = "7d" }) {
@@ -65,7 +65,7 @@ export default function UsageChart({ period = "7d" }) {
   return (
     <Card className="flex min-w-0 flex-col gap-3 p-3 sm:p-4">
       <div
-        className="grid w-full items-center gap-1 rounded-full lg-inset p-1 sm:w-auto sm:self-start"
+        className="grid w-full items-center gap-1 rounded-brand lg-inset p-1 sm:w-auto sm:self-start"
         style={{ gridTemplateColumns: `repeat(${VIEW_MODES.length}, minmax(0, 1fr))` }}
       >
         {VIEW_MODES.map((m) => (
@@ -74,7 +74,7 @@ export default function UsageChart({ period = "7d" }) {
             type="button"
             aria-pressed={viewMode === m.value}
             onClick={() => setViewMode(m.value)}
-            className={`px-3 py-1 rounded-full text-sm font-medium transition-colors ${viewMode === m.value ? "bg-[#e56a4a] text-white shadow-sm" : "text-text-muted hover:text-text-main hover:bg-surface-2"}`}
+            className={`px-3 py-1 rounded-brand text-sm font-medium transition-colors ${viewMode === m.value ? "lg-segment-active" : "text-text-muted hover:text-text-main hover:bg-surface-2"}`}
           >
             {m.label}
           </button>
@@ -88,17 +88,9 @@ export default function UsageChart({ period = "7d" }) {
       ) : (
         <svg viewBox="0 0 600 220" width="100%" height={220} role="img" aria-label={cfg.label}>
           <defs>
-            <linearGradient id="gradTokens" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="5%" stopColor="#6366f1" stopOpacity={0.25} />
-              <stop offset="95%" stopColor="#6366f1" stopOpacity={0} />
-            </linearGradient>
-            <linearGradient id="gradRequests" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="5%" stopColor="#14b8a6" stopOpacity={0.25} />
-              <stop offset="95%" stopColor="#14b8a6" stopOpacity={0} />
-            </linearGradient>
-            <linearGradient id="gradCost" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="5%" stopColor="#f59e0b" stopOpacity={0.25} />
-              <stop offset="95%" stopColor="#f59e0b" stopOpacity={0} />
+            <linearGradient id={cfg.gradId} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="5%" stopColor={cfg.color} stopOpacity={0.25} />
+              <stop offset="95%" stopColor={cfg.color} stopOpacity={0} />
             </linearGradient>
           </defs>
           {yTicks.map((tick, i) => (

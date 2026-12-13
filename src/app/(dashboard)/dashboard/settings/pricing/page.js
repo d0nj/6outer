@@ -52,7 +52,7 @@ export default function PricingSettingsPage() {
   };
 
   return (
-    <div className="max-w-5xl mx-auto space-y-6">
+    <div className="space-y-6">
       {/* Header */}
       <div className="flex items-center justify-between gap-4">
         <div>
@@ -69,7 +69,7 @@ export default function PricingSettingsPage() {
       {/* Quick Stats */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <Card className="p-4">
-          <div className="text-text-muted text-sm uppercase font-semibold">
+          <div className="operator-label">
             Total Models
           </div>
           <div className="text-2xl font-bold mt-1 tabular-nums">
@@ -77,7 +77,7 @@ export default function PricingSettingsPage() {
           </div>
         </Card>
         <Card className="p-4">
-          <div className="text-text-muted text-sm uppercase font-semibold">
+          <div className="operator-label">
             Providers
           </div>
           <div className="text-2xl font-bold mt-1 tabular-nums">
@@ -85,7 +85,7 @@ export default function PricingSettingsPage() {
           </div>
         </Card>
         <Card className="p-4">
-          <div className="text-text-muted text-sm uppercase font-semibold">
+          <div className="operator-label">
             Status
           </div>
           <div className="text-2xl font-bold mt-1 text-success">

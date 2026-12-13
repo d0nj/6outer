@@ -18,14 +18,14 @@ export default function Card({
     none: "",
     xs: "p-3",
     sm: "p-4",
-    md: "p-6",
+    md: "p-(--space-panel)",
     lg: "p-8",
   };
 
   return (
     <div
       className={cn(
-        "lg-surface rounded-[18px]",
+        "lg-surface min-w-0 rounded-brand-lg",
         elev && "lg-elevated",
         hover && "lg-interactive cursor-pointer",
         paddings[padding],
@@ -34,16 +34,16 @@ export default function Card({
       {...props}
     >
       {(title || action) && (
-        <div className="flex items-center justify-between mb-4">
-          <div className="flex items-center gap-3">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-3">
             {icon && (
-              <div className="p-2 rounded-full lg-inset text-text-muted">
+              <div className="grid size-9 place-items-center rounded-brand bg-surface-2 text-text-main">
                 <span className="material-symbols-outlined text-[20px]">{icon}</span>
               </div>
             )}
             <div>
               {title && (
-                <h3 className="text-text-main font-semibold">{title}</h3>
+                <h3 className="text-text-main text-lg font-semibold">{title}</h3>
               )}
               {subtitle && (
                 <p className="text-sm text-text-muted">{subtitle}</p>
@@ -62,7 +62,7 @@ Card.Section = function CardSection({ children, className, ...props }) {
   return (
     <div
       className={cn(
-        "p-4 rounded-[14px] lg-inset",
+        "p-4 rounded-brand-lg border border-border bg-bg-alt",
         className
       )}
       {...props}

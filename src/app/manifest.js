@@ -1,12 +1,13 @@
 export default function manifest() {
   return {
-    name: '9Router - AI Infrastructure Management',
-    short_name: '9Router',
-    description: 'One endpoint for all your AI providers. Manage keys, monitor usage, and scale effortlessly.',
-    start_url: '/',
+    name: '6outer — Self-hosted AI gateway',
+    short_name: '6outer',
+    description: 'Route AI requests through one endpoint. Connect providers, configure fallbacks, and monitor usage with 6outer.',
+    id: '/',
+    start_url: '/dashboard',
     display: 'standalone',
-    background_color: '#0a0a0a',
-    theme_color: '#0a0a0a',
+    background_color: '#121210',
+    theme_color: '#121210',
     orientation: 'portrait-primary',
     icons: [
       {

@@ -115,8 +115,8 @@ export default function Modal({
         aria-label={title || "Dialog"}
         tabIndex={-1}
         className={cn(
-          "relative w-full lg-glass-strong",
-          "rounded-[28px]",
+          "relative flex max-h-full w-full flex-col lg-surface",
+          "rounded-brand-lg",
           "lg-materialize",
           sizes[size],
           className
@@ -124,9 +124,9 @@ export default function Modal({
       >
         {/* Header */}
         {(title || showTrafficLights) && (
-          <div className="flex min-h-12 items-center justify-between gap-3 border-b border-border p-2 pl-4">
+          <div className="flex min-h-12 shrink-0 items-start justify-between gap-3 border-b border-border px-(--space-panel) py-4">
             {title ? (
-              <h2 className="min-w-0 truncate text-lg font-semibold text-text-main">{title}</h2>
+              <h2 className="min-w-0 self-center wrap-break-word text-xl font-semibold text-text-main">{title}</h2>
             ) : (
               <span />
             )}
@@ -134,7 +134,7 @@ export default function Modal({
               type="button"
               onClick={onClose}
               aria-label="Close"
-              className="flex size-8 shrink-0 items-center justify-center rounded-full text-text-muted transition-colors hover:bg-black/[0.04] hover:text-text-main dark:hover:bg-white/8"
+              className="flex size-8 shrink-0 items-center justify-center rounded-brand text-text-muted transition-colors hover:bg-surface-2 hover:text-text-main"
             >
               <span className="material-symbols-outlined text-[18px]">close</span>
             </button>
@@ -142,11 +142,11 @@ export default function Modal({
         )}
 
         {/* Body */}
-        <div className="p-6 max-h-[calc(85vh-100px)] overflow-y-auto custom-scrollbar">{children}</div>
+        <div className="min-h-0 overflow-y-auto overscroll-contain p-(--space-panel) custom-scrollbar">{children}</div>
 
         {/* Footer */}
         {footer && (
-          <div className="flex items-center justify-end gap-3 p-5 px-6 border-t border-border">
+          <div className="flex shrink-0 flex-wrap items-center justify-end gap-3 border-t border-border px-6 py-4">
             {footer}
           </div>
         )}

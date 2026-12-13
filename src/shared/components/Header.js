@@ -109,7 +109,7 @@ const getPageInfo = (pathname) => {
   if (pathname.includes("/mitm"))
     return {
       title: "MITM Proxy",
-      description: "Intercept CLI tool traffic and route through 9Router",
+      description: "Intercept CLI tool traffic and route through 6outer",
       icon: "security",
       breadcrumbs: [],
     };
@@ -137,7 +137,7 @@ const getPageInfo = (pathname) => {
   if (pathname.includes("/skills"))
     return {
       title: "Agent Skills",
-      description: "Copy a link and paste to your AI to use 9Router — no install needed",
+      description: "Copy a link and paste to your AI to use 6outer — no install needed",
       icon: "extension",
       breadcrumbs: [],
     };
@@ -218,7 +218,7 @@ export default function Header({ onMenuClick, showMenuButton = true }) {
     try {
       const res = await fetch("/api/auth/logout", { method: "POST" });
       if (res.ok) {
-        window.location.assign("/login");
+        window.location.replace(new URL("/login", window.location.origin));
       }
     } catch (err) {
       console.error("Failed to logout:", err);
@@ -226,23 +226,26 @@ export default function Header({ onMenuClick, showMenuButton = true }) {
   };
 
   return (
-    <header className="shrink-0 flex items-center justify-between gap-3 px-4 lg:px-6 py-2 z-20">
+    <header className="z-20 flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-border bg-bg px-(--space-gutter) py-3 lg:min-h-(--console-header-height) lg:flex-nowrap lg:py-5">
       {/* Mobile menu button */}
-      <div className="flex items-center gap-3 lg:hidden shrink-0">
-        {showMenuButton && (
+      {showMenuButton && (
+        <div className="flex shrink-0 items-center lg:hidden">
           <button
             type="button"
             onClick={onMenuClick}
-            className="p-2 -ml-2 rounded-full text-text-main hover:text-primary hover:bg-white/45 dark:hover:bg-white/8 transition-colors"
+            className="-ml-2 grid size-9 place-items-center rounded-brand text-text-main transition-colors hover:bg-surface-2"
             aria-label="Open navigation"
           >
             <span className="material-symbols-outlined">menu</span>
           </button>
-        )}
-      </div>
+        </div>
+      )}
 
       {/* Page title with breadcrumbs */}
-      <div className="flex flex-col min-w-0 flex-1">
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
+        {(title || breadcrumbs.length > 0) && (
+          <p className="eyebrow mb-1 hidden sm:block"><span className="eyebrow-marker" aria-hidden="true" />Console</p>
+        )}
         {breadcrumbs.length > 0 ? (
           <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
             {breadcrumbs.map((crumb, index) => (
@@ -275,7 +278,7 @@ export default function Header({ onMenuClick, showMenuButton = true }) {
                         fallbackText={crumb.label.slice(0, 2).toUpperCase()}
                       />
                     )}
-                    <h1 className="text-base lg:text-2xl font-semibold text-text-main tracking-tight truncate">
+                    <h1 className="console-title truncate text-text-main">
                       {translate(crumb.label)}
                     </h1>
                   </div>
@@ -287,16 +290,16 @@ export default function Header({ onMenuClick, showMenuButton = true }) {
           <div>
             <div className="flex items-center gap-2">
               {icon && (
-                <span className="material-symbols-outlined text-primary text-xl lg:text-2xl">
+                <span aria-hidden="true" className="material-symbols-outlined hidden text-primary lg:inline-block lg:text-[30px]">
                   {icon}
                 </span>
               )}
-              <h1 className="text-base lg:text-2xl font-semibold tracking-tight truncate">
+              <h1 className="console-title truncate text-text-main">
                 {translate(title)}
               </h1>
             </div>
             {description && (
-              <p className="hidden lg:block text-sm text-text-muted truncate">
+              <p className="mt-1 hidden text-sm text-text-muted lg:block">
                 {translate(description)}
               </p>
             )}
@@ -305,10 +308,10 @@ export default function Header({ onMenuClick, showMenuButton = true }) {
       </div>
 
       {/* Right actions */}
-      <div className="flex items-center gap-1.5 shrink-0">
+      <div className="flex shrink-0 items-center gap-1.5">
         {displayName && (loginMethod === "OIDC" || loginMethod === "SAML") && (
           <div
-            className="hidden sm:flex h-9 items-center max-w-[220px] px-3 rounded-full lg-inset text-xs text-text-muted truncate"
+            className="hidden h-9 max-w-[180px] items-center truncate rounded-brand border border-border px-3 text-xs text-text-muted sm:flex"
             title={displayName}
           >
             <span aria-hidden="true" className="material-symbols-outlined mr-1.5 text-primary" style={{ fontSize: "14px" }}>person</span>
@@ -318,14 +321,14 @@ export default function Header({ onMenuClick, showMenuButton = true }) {
             </span>
           </div>
         )}
-        <HeaderFilter />
-        <HeaderSearch />
-        <div className="flex h-9 items-center gap-0.5 rounded-full lg-inset p-0.5">
+        <div className="flex min-h-9 items-center gap-0.5 rounded-brand border border-border bg-surface p-1">
           <ThemeToggle />
           <HeaderLanguage />
           <HeaderMenu onLogout={handleLogout} />
         </div>
       </div>
+      <HeaderFilter />
+      <HeaderSearch />
     </header>
   );
 }
@@ -339,12 +342,12 @@ function HeaderFilter() {
   if (!visible) return null;
 
   return (
-    <div className="relative w-[120px] sm:w-[140px]">
+    <div className="relative order-last basis-full lg:w-[140px] lg:basis-auto">
       <select
         value={value}
         onChange={(e) => setValue(e.target.value)}
         aria-label="Filter"
-        className="w-full h-9 pl-3 rounded-full lg-inset appearance-none text-sm text-text-main cursor-pointer focus:outline-none focus:ring-2 focus:ring-brand-500/25 focus:border-brand-500/40 transition-all"
+        className="h-9 w-full rounded-brand lg-inset pl-3 text-sm text-text-main transition-colors"
       >
         {options.map((option) => (
           <option key={option.value} value={option.value}>
@@ -365,7 +368,7 @@ function HeaderSearch() {
   if (!visible) return null;
 
   return (
-    <div className="relative w-[160px] sm:w-[220px]">
+    <div className="relative order-last basis-full lg:w-[220px] lg:basis-auto">
       <span className="material-symbols-outlined absolute left-2.5 top-1/2 -translate-y-1/2 text-text-muted pointer-events-none" style={{ fontSize: "18px" }}>
         search
       </span>
@@ -375,7 +378,7 @@ function HeaderSearch() {
         onChange={(e) => setQuery(e.target.value)}
         placeholder={placeholder}
         aria-label={placeholder || "Search"}
-        className="w-full h-9 pl-8 pr-8 rounded-full lg-inset text-sm text-text-main placeholder:text-text-muted/70 focus:outline-none focus:ring-2 focus:ring-brand-500/25 focus:border-brand-500/40 transition-all"
+        className="h-9 w-full rounded-brand lg-inset px-8 text-sm text-text-main placeholder:text-text-muted transition-colors"
       />
       {query && (
         <button
