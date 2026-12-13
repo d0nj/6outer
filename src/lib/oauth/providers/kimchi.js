@@ -4,7 +4,7 @@ const kimchi = {
   config: KIMCHI_CONFIG,
   flowType: "browser_token",
   buildAuthUrl: (config, redirectUri, state) => {
-    const baseUrl = (config.webAppUrl || "https://app.kimchi.dev").replace(/\/+$/, "");
+    const baseUrl = config.webAppUrl.replace(/\/+$/, "");
     const params = new URLSearchParams({
       callback: redirectUri,
       state,
@@ -17,7 +17,7 @@ const kimchi = {
       throw new Error("Missing Kimchi token");
     }
 
-    const validationUrl = config.validationUrl || "https://api.cast.ai/v1/llm/openai/supported-providers";
+    const validationUrl = config.validationUrl;
     const validationRes = await fetch(validationUrl, {
       method: "GET",
       headers: {

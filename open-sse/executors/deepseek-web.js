@@ -6,7 +6,7 @@
 import { BaseExecutor } from "./base.js";
 import { ACCEPT_ENCODING } from "../utils/zstdCompat.js";
 import { SSE_DONE, SSE_HEADERS_NO_BUFFER } from "../utils/sseConstants.js";
-import { sseChunk } from "../utils/sse.js";
+import { sseChunk } from "../utils/stream.js";
 import { solveDeepSeekPowAsync } from "../lib/deepseek-pow.js";
 import {
   serializeDeepSeekToolPrompt,

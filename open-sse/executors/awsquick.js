@@ -4,7 +4,7 @@ import { AWS_QUICK } from "../config/awsQuickConstants.js";
 import { AWS_EVENTSTREAM } from "../config/awsConstants.js";
 import { FORMATS } from "../translator/formats.js";
 import { SSE_DONE, SSE_HEADERS } from "../utils/sseConstants.js";
-import { sseChunk } from "../utils/sse.js";
+import { sseChunk } from "../utils/stream.js";
 import { crc32, parseEventFrame } from "../utils/awsEventStream.js";
 import { refreshAwsQuickToken } from "../services/tokenRefresh.js";
 

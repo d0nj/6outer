@@ -44,6 +44,11 @@ function envUrl(name, def) {
   return raw || def;
 }
 
+export function resolveSettingUrl(dbValue, envName, def) {
+  if (dbValue != null && String(dbValue).trim() !== "") return dbValue;
+  return envUrl(envName, def);
+}
+
 // SearXNG endpoint used by the unauthenticated web-search provider.
 // Configure this for a separate Docker service or remote SearXNG instance.
 export const SEARXNG_URL = envUrl("SEARXNG_URL", "http://localhost:8888/search");

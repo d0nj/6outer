@@ -1,21 +1,17 @@
 import {
   getProviderCredentials,
-  markAccountUnavailable,
   clearAccountError,
-  extractApiKey,
-  isValidApiKey,
 } from "../services/auth.js";
-import { getSettings } from "@/lib/localDb";
 import { getModelInfo, getComboModels } from "../services/model.js";
 import { getKeyAccessContext, enforceKeyAccess } from "../services/keyAccess.js";
 import { handleImageGenerationCore } from "open-sse/handlers/imageGenerationCore.js";
 import { getImageAdapter } from "open-sse/handlers/imageProviders/index.js";
-import { errorResponse, unavailableResponse } from "open-sse/utils/error.js";
+import { errorResponse } from "open-sse/utils/error.js";
 import { HTTP_STATUS } from "open-sse/config/runtimeConfig.js";
 import { updateProviderCredentials, checkAndRefreshToken } from "../services/tokenRefresh.js";
-import { handleComboChat } from "open-sse/services/combo.js";
 import * as log from "../utils/logger.js";
 import { saveRequestUsage } from "@/lib/usageDb.js";
+import { enforceApiKey, expandCombo, runCredentialLoop } from "./runHosted.js";
 
 // Providers that don't require credentials (noAuth)
 const NO_AUTH_PROVIDERS = new Set(["sdwebui", "comfyui", "veoaifree-web"]);
@@ -58,13 +54,8 @@ export async function handleImageGeneration(request) {
   const binaryOutput = url.searchParams.get("response_format") === "binary";
   const modelStr = body.model;
 
-  const apiKey = extractApiKey(request);
-  const settings = await getSettings();
-  if (settings.requireApiKey) {
-    if (!apiKey) return errorResponse(HTTP_STATUS.UNAUTHORIZED, "Missing API key");
-    const valid = await isValidApiKey(apiKey);
-    if (!valid) return errorResponse(HTTP_STATUS.UNAUTHORIZED, "Invalid API key");
-  }
+  const { denied, apiKey, settings } = await enforceApiKey(request);
+  if (denied) return denied;
 
   if (!modelStr) return errorResponse(HTTP_STATUS.BAD_REQUEST, "Missing model");
   if (!body.prompt) return errorResponse(HTTP_STATUS.BAD_REQUEST, "Missing required field: prompt");
@@ -76,18 +67,13 @@ export async function handleImageGeneration(request) {
   // Combo expansion: model may be a combo name → run fallback/round-robin across models
   const comboModels = await getComboModels(modelStr);
   if (comboModels) {
-    const comboStrategies = settings.comboStrategies || {};
-    const comboStrategy = comboStrategies[modelStr]?.fallbackStrategy || settings.comboStrategy || "fallback";
-    const comboStickyLimit = settings.comboStickyRoundRobinLimit;
-    log.info("IMAGE", `Combo "${modelStr}" with ${comboModels.length} models (strategy: ${comboStrategy}, sticky: ${comboStickyLimit})`);
-    return handleComboChat({
+    return expandCombo({
+      settings,
+      modelStr,
+      comboModels,
       body,
-      models: comboModels,
+      tag: "IMAGE",
       handleSingleModel: (b, m) => handleSingleModelImage(b, m, { wantsStream, binaryOutput, preferredConnectionId, apiKey, endpoint: url.pathname }),
-      log,
-      comboName: modelStr,
-      comboStrategy,
-      comboStickyLimit,
     });
   }
 
@@ -112,40 +98,29 @@ async function handleSingleModelImage(body, modelStr, { wantsStream, binaryOutpu
     return errorResponse(result.status || HTTP_STATUS.BAD_GATEWAY, result.error || "Image generation failed");
   }
 
-  // Credentialed providers — fallback loop
-  const excludeConnectionIds = new Set();
-  let lastError = null;
-  let lastStatus = null;
+  let refreshedCredentials;
 
-  while (true) {
-    const credentials = await getProviderCredentials(provider, excludeConnectionIds, model, { preferredConnectionId });
-
-    if (!credentials || credentials.allRateLimited) {
-      if (credentials?.allRateLimited) {
-        const errorMsg = lastError || credentials.lastError || "Unavailable";
-        const status = lastStatus || Number(credentials.lastErrorCode) || HTTP_STATUS.SERVICE_UNAVAILABLE;
-        return unavailableResponse(status, `[${provider}/${model}] ${errorMsg}`, credentials.retryAfter, credentials.retryAfterHuman);
+  return runCredentialLoop({
+    provider,
+    model,
+    announceAccount: false,
+    fetchCredentials: (excludeConnectionIds) => getProviderCredentials(provider, excludeConnectionIds, model, { preferredConnectionId }),
+    validateCredentials: async (credentials, { lastError, lastStatus }) => {
+      refreshedCredentials = await checkAndRefreshToken(provider, credentials);
+      // Skip accounts the adapter knows cannot generate images (e.g. ChatGPT Free on codex)
+      // without locking them: they stay usable for chat.
+      const adapter = getImageAdapter(provider);
+      if (adapter?.canUseCredentials && !adapter.canUseCredentials(refreshedCredentials)) {
+        log.info("IMAGE", `[${provider}/${model}] skip connection ${credentials.connectionId.slice(0, 8)}: plan not entitled to image generation`);
+        return {
+          skip: true,
+          lastError: lastError || "No account entitled to image generation (ChatGPT Free plans are not supported)",
+          lastStatus: lastStatus || HTTP_STATUS.FORBIDDEN,
+        };
       }
-      if (excludeConnectionIds.size === 0) {
-        return errorResponse(HTTP_STATUS.BAD_REQUEST, `No credentials for provider: ${provider}`);
-      }
-      return errorResponse(lastStatus || HTTP_STATUS.SERVICE_UNAVAILABLE, lastError || "All accounts unavailable");
-    }
-
-    const refreshedCredentials = await checkAndRefreshToken(provider, credentials);
-
-    // Skip accounts the adapter knows cannot generate images (e.g. ChatGPT Free on codex)
-    // without locking them: they stay usable for chat.
-    const adapter = getImageAdapter(provider);
-    if (adapter?.canUseCredentials && !adapter.canUseCredentials(refreshedCredentials)) {
-      log.info("IMAGE", `[${provider}/${model}] skip connection ${credentials.connectionId.slice(0, 8)}: plan not entitled to image generation`);
-      excludeConnectionIds.add(credentials.connectionId);
-      lastError = lastError || "No account entitled to image generation (ChatGPT Free plans are not supported)";
-      lastStatus = lastStatus || HTTP_STATUS.FORBIDDEN;
-      continue;
-    }
-
-    const result = await handleImageGenerationCore({
+      return null;
+    },
+    invoke: (credentials) => handleImageGenerationCore({
       body,
       modelInfo: { provider, model },
       credentials: refreshedCredentials,
@@ -177,19 +152,7 @@ async function handleSingleModelImage(body, modelStr, { wantsStream, binaryOutpu
           await updateProviderCredentials(credentials.connectionId, { apiKey: refreshedCredentials.apiKey });
         }
       }
-    });
-
-    if (result.success) return result.response;
-
-    const { shouldFallback } = await markAccountUnavailable(credentials.connectionId, result.status, result.error, provider, model);
-
-    if (shouldFallback) {
-      excludeConnectionIds.add(credentials.connectionId);
-      lastError = result.error;
-      lastStatus = result.status;
-      continue;
-    }
-
-    return result.response;
-  }
+    }),
+    respondFailure: ({ result }) => result.response,
+  });
 }

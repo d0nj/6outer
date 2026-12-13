@@ -1,48 +1,74 @@
-import chalk from "chalk";
-import ora from "ora";
-
 /**
  * UI Helper Functions
  */
 
 export function success(message) {
-  console.log(chalk.green(`\n✓ ${message}\n`));
+  console.log(`\n✓ ${message}\n`);
 }
 
 export function error(message) {
-  console.log(chalk.red(`\n✗ ${message}\n`));
+  console.log(`\n✗ ${message}\n`);
 }
 
 export function info(message) {
-  console.log(chalk.blue(`\n${message}\n`));
+  console.log(`\n${message}\n`);
 }
 
 export function warn(message) {
-  console.log(chalk.yellow(`\n⚠ ${message}\n`));
+  console.log(`\n⚠ ${message}\n`);
 }
 
 export function gray(message) {
-  console.log(chalk.gray(message));
+  console.log(message);
 }
 
 export function spinner(text) {
-  return ora(text);
+  return {
+    text,
+    start(nextText) {
+      if (nextText !== undefined) {
+        this.text = nextText;
+      }
+      if (this.text) {
+        console.log(this.text);
+      }
+      return this;
+    },
+    succeed(message) {
+      console.log(`✓ ${message ?? this.text}`);
+      return this;
+    },
+    fail(message) {
+      console.log(`✗ ${message ?? this.text}`);
+      return this;
+    },
+    warn(message) {
+      console.log(`⚠ ${message ?? this.text}`);
+      return this;
+    },
+    info(message) {
+      console.log(message ?? this.text);
+      return this;
+    },
+    stop() {
+      return this;
+    },
+  };
 }
 
 export function printSection(title) {
-  console.log(chalk.blue(`\n${title}\n`));
+  console.log(`\n${title}\n`);
 }
 
 export function printKeyValue(key, value, isSuccess = false) {
-  const color = isSuccess ? chalk.green : chalk.gray;
-  console.log(color(`  ${key}: ${value}`));
+  void isSuccess;
+  console.log(`  ${key}: ${value}`);
 }
 
 export function printList(items, isSuccess = false) {
   const symbol = isSuccess ? "✓" : "✗";
-  const color = isSuccess ? chalk.green : chalk.gray;
   items.forEach((item) => {
-    console.log(color(`  ${symbol} ${item}`));
+    console.log(`  ${symbol} ${item}`);
   });
 }
 

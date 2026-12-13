@@ -24,7 +24,7 @@ const kimi = {
       throw new Error(`Device code request failed: ${error}`);
     }
     const data = await response.json();
-    const authorizeDeviceUrl = config.authorizeDeviceUrl || "https://www.kimi.com/code/authorize_device";
+    const authorizeDeviceUrl = config.authorizeDeviceUrl;
     return {
       device_code: data.device_code,
       user_code: data.user_code,

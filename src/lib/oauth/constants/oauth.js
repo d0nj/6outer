@@ -147,7 +147,6 @@ export const MUSE_CONFIG = { ...PROVIDER_OAUTH["muse"] };
 // data.zai.access_token (Z.AI business token used for coding-plan keys).
 export const ZCODE_CONFIG = {
   ...PROVIDER_OAUTH["zcode"],
-  businessLoginUrl: "https://api.z.ai/api/auth/z/login",
   clientVersion: "3.17.1",
 };
 
@@ -165,9 +164,9 @@ export const ZCODE_CONFIG = {
 //      Layout: [12-byte nonce][32-byte ephemeral pubkey][ciphertext][16-byte GCM tag]
 //   5) Result JSON: { uid, sk, url }
 export const XIAOMI_MIMO_CONFIG = {
-  platformUrl: process.env.MIMO_PLATFORM_URL || "https://platform.xiaomimimo.com",
+  platformUrl: process.env.MIMO_PLATFORM_URL || new URL(PROVIDER_OAUTH["xiaomi-mimo"].authorizeUrl).origin,
   defaultBaseUrl: "https://api.xiaomimimo.com/v1",
-  kn: "mimocode",
+  kn: PROVIDER_OAUTH["xiaomi-mimo"]?.kn,
   callbackPath: "/",
   timeoutMs: 300000, // 5 minutes
 };
@@ -240,7 +239,7 @@ export const OPENCODE_CONSOLE_CONFIG = { ...PROVIDER_OAUTH["opencode-go"] };
 // Zed redirects to local callback with access_token RSA-encrypted against our public key.
 // See open-sse/shared/zedAuth.js for the keypair/decrypt helpers.
 export const ZED_HOSTED_CONFIG = {
-  webBaseUrl: "https://zed.dev",
+  webBaseUrl: new URL(PROVIDER_OAUTH["zed"].authorizeUrl).origin,
   cloudBaseUrl: "https://cloud.zed.dev",
   llmBaseUrl: "https://cloud.zed.dev",
   defaultNativeAppPort: 58443,
@@ -251,12 +250,8 @@ export const ZED_HOSTED_CONFIG = {
 // Session-key minting (`/api/oauth/agent-key`) is retired, so the login grants
 // `inference:invoke` only and the access token itself is the invoke credential.
 export const NOUS_CONFIG = {
-  clientId: "hermes-cli",
-  portalBaseUrl: "https://portal.nousresearch.com",
-  deviceCodeUrl: "https://portal.nousresearch.com/api/oauth/device/code",
-  tokenUrl: "https://portal.nousresearch.com/api/oauth/token",
+  ...PROVIDER_OAUTH["nous"],
   inferenceBaseUrl: "https://inference-api.nousresearch.com/v1",
-  scope: "inference:invoke",
 };
 
 // OAuth timeout (5 minutes)

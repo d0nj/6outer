@@ -4,7 +4,7 @@ import { AntigravityInlineDataError } from "../translator/errors.js";
 import { applyThinking, extractThinking, stripThinkingSuffix, withProviderThinking, shouldSuppressHydrogenThoughts } from "../translator/concerns/thinkingUnified.js";
 import { FORMATS } from "../translator/formats.js";
 import { normalizeClaudePassthrough, anchorClaudeCache } from "../translator/formats/claude.js";
-import { createStreamController } from "../utils/streamHandler.js";
+import { createStreamController } from "../utils/stream.js";
 import { refreshWithRetry, isUnrecoverableRefreshError } from "../services/tokenRefresh.js";
 import { containsNonRetryableSharingCode } from "../shared/chatgptSharing.js";
 import { createRequestLogger } from "../utils/requestLogger.js";

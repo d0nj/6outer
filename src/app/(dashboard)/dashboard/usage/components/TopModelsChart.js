@@ -2,16 +2,6 @@
 
 import { useState, useMemo } from "react";
 import PropTypes from "prop-types";
-import {
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  ResponsiveContainer,
-  Cell,
-} from "recharts";
 import Card from "@/shared/components/Card";
 import { fmtCompactTokens } from "./tokenDisplay";
 
@@ -37,6 +27,16 @@ export default function TopModelsChart({ byModel }) {
 
   const fmt = viewMode === "tokens" ? fmtCompactTokens : String;
   const label = viewMode === "tokens" ? "Tokens" : "Requests";
+  const maxValue = Math.max(0, ...chartData.map((d) => d[viewMode] || 0));
+  const leftPad = 114;
+  const rightPad = 60;
+  const topPad = 6;
+  const bottomPad = 20;
+  const plotW = 600 - leftPad - rightPad;
+  const plotH = 180 - topPad - bottomPad;
+  const rowH = chartData.length ? plotH / chartData.length : 0;
+  const barH = Math.min(28, rowH * 0.6);
+  const xTicks = [0, maxValue / 2, maxValue];
 
   return (
     <Card className="flex min-w-0 flex-col gap-3 p-3 sm:p-4">
@@ -65,46 +65,52 @@ export default function TopModelsChart({ byModel }) {
       {!chartData.length ? (
         <div className="h-44 flex items-center justify-center text-text-muted text-sm">No model usage yet</div>
       ) : (
-        <ResponsiveContainer width="100%" height={180}>
-          <BarChart
-            data={chartData}
-            layout="vertical"
-            margin={{ top: 4, right: 40, left: 4, bottom: 4 }}
-          >
-            <CartesianGrid stroke="var(--color-border)" strokeDasharray="3 3" strokeOpacity={0.6} horizontal={false} />
-            <XAxis
-              type="number"
-              tick={{ fontSize: 10, fill: "currentColor", fillOpacity: 0.5 }}
-              tickLine={false}
-              axisLine={false}
-              tickFormatter={fmt}
+        <svg viewBox="0 0 600 180" width="100%" height={180} role="img" aria-label={`Top models by ${label}`}>
+          {xTicks.map((tick, i) => (
+            <line
+              key={i}
+              x1={leftPad + (maxValue > 0 ? (tick / maxValue) * plotW : 0)}
+              x2={leftPad + (maxValue > 0 ? (tick / maxValue) * plotW : 0)}
+              y1={topPad}
+              y2={topPad + plotH}
+              stroke="var(--color-border)"
+              strokeDasharray="3 3"
+              strokeOpacity={0.6}
             />
-            <YAxis
-              type="category"
-              dataKey="name"
-              tick={{ fontSize: 10, fill: "currentColor", fillOpacity: 0.7 }}
-              tickLine={false}
-              axisLine={false}
-              width={110}
-            />
-            <Tooltip
-              contentStyle={{
-                backgroundColor: "var(--color-surface)",
-                border: "1px solid var(--color-border)",
-                borderRadius: "12px",
-                boxShadow: "var(--lg-shadow)",
-                fontSize: "12px",
-                color: "var(--color-text-main)",
-              }}
-              formatter={(value) => [fmt(value), label]}
-            />
-            <Bar dataKey={viewMode} radius={[0, 4, 4, 0]} maxBarSize={28} isAnimationActive={false}>
-              {chartData.map((_, i) => (
-                <Cell key={i} fill={COLORS[i % COLORS.length]} fillOpacity={0.85} />
-              ))}
-            </Bar>
-          </BarChart>
-        </ResponsiveContainer>
+          ))}
+          {chartData.map((d, i) => {
+            const value = d[viewMode] || 0;
+            const barW = maxValue > 0 ? (value / maxValue) * plotW : 0;
+            const barY = topPad + i * rowH + (rowH - barH) / 2;
+            const centerY = barY + barH / 2;
+            return (
+              <g key={i}>
+                <text x={leftPad - 6} y={centerY} textAnchor="end" dominantBaseline="middle" fontSize={10} fill="currentColor" fillOpacity={0.7}>
+                  {d.name}
+                </text>
+                <rect x={leftPad} y={barY} width={barW} height={barH} rx={4} fill={COLORS[i % COLORS.length]} fillOpacity={0.85}>
+                  <title>{`${d.name}: ${fmt(value)} ${label}`}</title>
+                </rect>
+                <text x={leftPad + barW + 4} y={centerY} dominantBaseline="middle" fontSize={10} fill="currentColor" fillOpacity={0.7}>
+                  {fmt(value)}
+                </text>
+              </g>
+            );
+          })}
+          {xTicks.map((tick, i) => (
+            <text
+              key={i}
+              x={leftPad + (maxValue > 0 ? (tick / maxValue) * plotW : 0)}
+              y={180 - 4}
+              textAnchor={i === 0 ? "start" : i === xTicks.length - 1 ? "end" : "middle"}
+              fontSize={10}
+              fill="currentColor"
+              fillOpacity={0.5}
+            >
+              {fmt(tick)}
+            </text>
+          ))}
+        </svg>
       )}
     </Card>
   );
