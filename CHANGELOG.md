@@ -10,6 +10,13 @@
 
 * **chatgpt:** add gpt-6.3-astra models ([cbdff0d](https://github.com/d0nj/9router/commit/cbdff0df725b6795629ff784d0e41cd8e1cd0882))
 
+## [0.9.2](https://github.com/d0nj/9router/compare/v0.9.1...v0.9.2) (2026-12-13)
+
+
+### Bug Fixes
+
+* **release:** plain vX.Y.Z tags so Release Please finds the v0.9.1 anchor ([595ddb8](https://github.com/d0nj/9router/commit/595ddb8f327d1b11bf2bc42e3837ba131956c8be))
+
 ## [0.8.1](https://github.com/d0nj/9router/compare/v0.8.0...v0.8.1) (2026-12-12)
 
 ### Bug Fixes
