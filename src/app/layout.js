@@ -1,5 +1,6 @@
 import "./globals.css";
-import { Archivo } from "next/font/google";
+import { Oswald } from "next/font/google";
+import localFont from "next/font/local";
 import { ThemeProvider } from "@/shared/components/ThemeProvider";
 import "@/lib/network/initOutboundProxy"; // Auto-initialize outbound proxy env
 import "@/shared/services/bootstrap"; // Auto-run initializeApp (watchdog, auto-resume tunnel)
@@ -9,10 +10,16 @@ import { RuntimeI18nProvider } from "@/i18n/RuntimeI18nProvider";
 // Hook console immediately at module load time (server-side only, runs once)
 initConsoleLogCapture();
 
-const archivo = Archivo({
+const monoSans = localFont({
+  src: "./fonts/MonaSans-var.ttf",
+  variable: "--font-mona",
+  display: "swap",
+});
+
+const oswald = Oswald({
   subsets: ["latin"],
-  weight: ["100", "200", "300", "400", "500", "600", "700", "800", "900"],
-  variable: "--font-archivo",
+  weight: ["300", "400", "500", "600", "700"],
+  variable: "--font-oswald",
   display: "swap",
 });
 
@@ -33,7 +40,7 @@ export const viewport = {
 
 export default function RootLayout({ children }) {
   return (
-    <html lang="en" className={archivo.variable} suppressHydrationWarning>
+    <html lang="en" className={`${monoSans.variable} ${oswald.variable}`} suppressHydrationWarning>
       <head>
         {/* Apply the stored theme before first paint, matching the theme store. */}
         <script
