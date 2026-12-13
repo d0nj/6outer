@@ -2,8 +2,6 @@ name: Build and Push Docker Image
 
 on:
   push:
-    branches:
-      - master
     tags:
       - "v*.*.*"
   workflow_dispatch:
@@ -16,33 +14,8 @@ permissions:
   contents: read
 
 jobs:
-  changes:
-    name: Detect image-relevant changes
-    runs-on: ubuntu-24.04
-    outputs:
-      app_changed: ${{ steps.diff.outputs.app }}
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 2
-      - id: diff
-        run: |
-          files="$(git diff --name-only HEAD~1 HEAD 2>/dev/null || true)"
-          echo "Changed files:"; echo "$files"
-          if [ "${{ github.ref_type }}" = "tag" ] || [ -z "$files" ] || \\
-             printf '%s\n' "$files" | grep -Eqv '^\.github/|\.md$|^docs/|release-please'; then
-            echo "app=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "app=false" >> "$GITHUB_OUTPUT"
-          fi
-
   build:
     name: Build and push linux/amd64
-    needs: changes
-    if: >-
-      needs.changes.outputs.app_changed == 'true' &&
-      (github.ref_type == 'tag' ||
-       !contains(github.event.head_commit.message, 'release-please--branches'))
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
