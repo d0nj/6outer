@@ -10,7 +10,8 @@
       "extra-files": [
         {
           "type": "json",
-          "path": "cli/package.json"
+          "path": "cli/package.json",
+          "jsonpath": "$.version"
         }
       ]
     }
