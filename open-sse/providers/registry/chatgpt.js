@@ -48,6 +48,8 @@ export default {
     { id: "gpt-6.2-astra-fast", name: "GPT 6.2 Astra Fast" },
     { id: "gpt-6.2-sol", name: "GPT 6.2 Sol" },
     { id: "gpt-6.2-sol-fast", name: "GPT 6.2 Sol Fast" },
+    { id: "gpt-6.3-astra", name: "GPT 6.3 Astra" },
+    { id: "gpt-6.3-astra-fast", name: "GPT 6.3 Astra Fast" },
   ],
   serviceKinds: ["llm"],
   oauth: {
