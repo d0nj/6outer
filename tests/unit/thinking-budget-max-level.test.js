@@ -3,30 +3,31 @@ import { budgetToLevel } from "../../open-sse/translator/concerns/thinking.js";
 import { applyThinking } from "../../open-sse/translator/concerns/thinkingUnified.js";
 import { FORMATS } from "../../open-sse/translator/formats.js";
 
-// Reverse map must be able to reach "max": LEVEL_TO_BUDGET.max = 128000 and
-// xhigh = 32768, so the xhigh/max threshold is their midpoint (80384).
-// Previously any budget > 28672 collapsed to "xhigh", making "max"
-// unreachable from Claude Code budget_tokens — its default thinking budget
-// (MAX_THINKING_TOKENS) could never produce effort "max".
+// Reverse map follows LiteLLM thresholds (DEFAULT_REASONING_EFFORT_* +
+// reasoning_effort_from_thinking_budget): max 16384, xhigh 8192, high 4096,
+// medium 2048, low 1024.
 describe("budgetToLevel reaches max tier", () => {
+  it("budget 16384 → \"max\"", () => {
+    expect(budgetToLevel(16384)).toBe("max");
+  });
+
   it("budget 98304 → \"max\"", () => {
     expect(budgetToLevel(98304)).toBe("max");
   });
 
-  it("budget 128000 → \"max\"", () => {
-    expect(budgetToLevel(128000)).toBe("max");
+  it("budget 16383 → \"xhigh\" (just under max threshold)", () => {
+    expect(budgetToLevel(16383)).toBe("xhigh");
   });
 
-  it("budget 80385 → \"max\" (just above midpoint)", () => {
-    expect(budgetToLevel(80385)).toBe("max");
+  it("budget 8192 → \"xhigh\"", () => {
+    expect(budgetToLevel(8192)).toBe("xhigh");
   });
 
-  it("budget 80384 → \"xhigh\" (midpoint still xhigh)", () => {
-    expect(budgetToLevel(80384)).toBe("xhigh");
-  });
-
-  it("budget 31999 stays \"xhigh\"", () => {
-    expect(budgetToLevel(31999)).toBe("xhigh");
+  it("budget 4096 → \"high\"; 2048 → \"medium\"; 1024 → \"low\"; 512 → \"minimal\"", () => {
+    expect(budgetToLevel(4096)).toBe("high");
+    expect(budgetToLevel(2048)).toBe("medium");
+    expect(budgetToLevel(1024)).toBe("low");
+    expect(budgetToLevel(512)).toBe("minimal");
   });
 });
 

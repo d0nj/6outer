@@ -7,7 +7,7 @@
 // sees it.
 import { describe, it, expect } from "vitest";
 
-import { ensureStreamToolCallIds } from "../../open-sse/utils/streamHelpers.js";
+import { ensureStreamToolCallIds } from "../../open-sse/utils/stream.js";
 import { createSSEStream } from "../../open-sse/utils/stream.js";
 import { translateResponse, initState } from "../../open-sse/translator/index.js";
 import { FORMATS } from "../../open-sse/translator/formats.js";

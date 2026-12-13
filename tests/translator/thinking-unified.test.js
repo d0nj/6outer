@@ -99,17 +99,17 @@ describe("applyThinking per provider format", () => {
   });
   it("claude haiku → enabled+budget", () => {
     const out = apply("claude", "claude-haiku-4.5", { reasoning_effort: "high" }, "claude");
-    expect(out.thinking).toEqual({ type: "enabled", budget_tokens: 24576 });
+    expect(out.thinking).toEqual({ type: "enabled", budget_tokens: 4096 });
   });
   it("gemini-3 → thinkingLevel", () => {
     const out = apply("gemini", "gemini-3-pro", { reasoning_effort: "medium" }, "gemini");
     expect(out.generationConfig.thinkingConfig.thinkingLevel).toBe("medium");
   });
-  it("gemini-3 clamps unsupported max/xhigh thinking levels to high", () => {
+  it("gemini-3 drops unsupported max/xhigh thinking levels (LiteLLM: drop, no substitute)", () => {
     const outMax = apply("gemini", "gemini-3-pro", { reasoning_effort: "max" }, "gemini");
     const outXhigh = apply("gemini", "gemini-3-pro", { reasoning_effort: "xhigh" }, "gemini");
-    expect(outMax.generationConfig.thinkingConfig.thinkingLevel).toBe("high");
-    expect(outXhigh.generationConfig.thinkingConfig.thinkingLevel).toBe("high");
+    expect(outMax.generationConfig).toBeUndefined();
+    expect(outXhigh.generationConfig).toBeUndefined();
   });
   it("gemini-3 maps auto thinking level to high instead of sending unsupported auto", () => {
     const out = apply("gemini", "gemini-3-pro", { reasoning_effort: "auto" }, "gemini");
@@ -125,7 +125,7 @@ describe("applyThinking per provider format", () => {
   });
   it("gemini-2.5 → thinkingBudget", () => {
     const out = apply("gemini", "gemini-2.5-flash", { reasoning_effort: "high" }, "gemini");
-    expect(out.generationConfig.thinkingConfig.thinkingBudget).toBe(24576);
+    expect(out.generationConfig.thinkingConfig.thinkingBudget).toBe(4096);
     expect(out.generationConfig.thinkingConfig.thinkingLevel).toBeUndefined();
   });
   it("gemini-2.5 budget thinking keeps enough room for answer tokens", () => {
@@ -133,7 +133,7 @@ describe("applyThinking per provider format", () => {
       request: { generationConfig: { maxOutputTokens: 1024 } },
       reasoning_effort: "high",
     }, "gemini-cli");
-    expect(out.request.generationConfig.thinkingConfig).toEqual({ thinkingBudget: 24576, includeThoughts: true });
+    expect(out.request.generationConfig.thinkingConfig).toEqual({ thinkingBudget: 4096, includeThoughts: true });
     expect(out.request.generationConfig.maxOutputTokens).toBe(32768);
   });
   it("GLM off → enable_thinking:false (not thinking.disabled)", () => {
@@ -144,7 +144,7 @@ describe("applyThinking per provider format", () => {
   it.each([
     ["high", "high"],
     ["max", "max"],
-    ["xhigh", "max"],
+    ["xhigh", undefined],
     ["low", "low"],
     ["medium", "high"],
     ["minimal", "low"],
@@ -165,16 +165,16 @@ describe("applyThinking per provider format", () => {
   it("Qwen on → enable_thinking + thinking_budget", () => {
     const out = apply("openai", "qwen3-max", { reasoning_effort: "medium" }, "qwen");
     expect(out.enable_thinking).toBe(true);
-    expect(out.thinking_budget).toBe(8192);
+    expect(out.thinking_budget).toBe(2048);
   });
   it("QwQ cannot disable → clamp minimal", () => {
     const out = apply("openai", "qwq-32b", { reasoning_effort: "none" }, "qwen");
     expect(out.enable_thinking).toBe(true);
   });
-  it("DeepSeek → enabled + reasoning_effort high (low→high)", () => {
+  it("DeepSeek → enabled + reasoning_effort passes verbatim (low stays low)", () => {
     const out = apply("openai", "deepseek-v4-pro", { reasoning_effort: "low" }, "deepseek");
     expect(out.thinking).toEqual({ type: "enabled" });
-    expect(out.reasoning_effort).toBe("high");
+    expect(out.reasoning_effort).toBe("low");
   });
   it("Kimi on → reasoning_effort", () => {
     const out = apply("openai", "kimi-k2.6", { reasoning_effort: "high" }, "kimi");
@@ -217,7 +217,7 @@ describe("applyThinking per provider format", () => {
     ["gpt-5.6-terra", "max", "max"],
     ["gpt-5.6-terra", "ultra", "ultra"],
     ["gpt-5.6-luna", "max", "max"],
-    ["gpt-5.6-luna", "ultra", "max"],
+    ["gpt-5.6-luna", "ultra", undefined],
   ])("normalizes Codex %s effort %s to %s", (model, effort, expected) => {
     const out = apply("openai-responses", model, { reasoning: { effort } }, "codex");
     expect(out.reasoning_effort).toBe(expected);
@@ -228,7 +228,7 @@ describe("applyThinking per provider format", () => {
   });
   it("keeps Codex-only GPT-5.6 levels out of Kiro translation", () => {
     const out = apply("openai", "gpt-5.6-sol", { reasoning_effort: "max" }, "kiro");
-    expect(out.reasoning_effort).toBe("xhigh");
+    expect(out.reasoning_effort).toBeUndefined();
   });
   it.each([
     ["gemini-3.5-flash-lite"],
@@ -304,9 +304,9 @@ describe("OpenCode Free ids with no capabilities entry (#2690)", () => {
     }
   });
 
-  it("clamps max to xhigh (openai format has no max)", () => {
-    expect(apply("openai", "oc/space-bunny-free", bunny("max"), "oc").reasoning_effort).toBe("xhigh");
-    expect(apply("openai-responses", "oc/space-bunny-free", bunny("max"), "oc").reasoning_effort).toBe("xhigh");
+  it("drops max when declared levels lack it (no substitution)", () => {
+    expect(apply("openai", "oc/space-bunny-free", bunny("max"), "oc").reasoning_effort).toBeUndefined();
+    expect(apply("openai-responses", "oc/space-bunny-free", bunny("max"), "oc").reasoning_effort).toBeUndefined();
   });
 
   it("still strips it for a model that has no entry at all (control)", () => {

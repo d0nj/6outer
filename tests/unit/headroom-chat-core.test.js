@@ -27,6 +27,14 @@ vi.mock("../../open-sse/utils/stream.js", () => ({
   COLORS: { red: "", reset: "" },
   createPassthroughStreamWithLogger: vi.fn(() => new TransformStream()),
   createSSETransformStreamWithLogger: vi.fn(() => new TransformStream()),
+  createStreamController: vi.fn(() => ({ signal: undefined, handleComplete: vi.fn(), handleError: vi.fn(), handleDisconnect: vi.fn(), isConnected: () => true, abort: vi.fn() })),
+  pipeWithDisconnect: vi.fn((providerResponse, transformStream) => providerResponse.body.pipeThrough(transformStream)),
+  createDisconnectAwareStream: vi.fn((transformStream) => transformStream.readable),
+  ensureStreamToolCallIds: vi.fn(() => false),
+  buildStreamErrorBytes: vi.fn(() => new Uint8Array()),
+  formatSSE: vi.fn((data) => `data: ${JSON.stringify(data)}\n\n`),
+  sseChunk: vi.fn((data) => `data: ${JSON.stringify(data)}\n\n`),
+  chatChunkSse: vi.fn(({ id, created, model, delta, finishReason = null }) => `data: ${JSON.stringify({ id, object: "chat.completion.chunk", created, model, choices: [{ index: 0, delta, finish_reason: finishReason }] })}\n\n`),
 }));
 
 vi.mock("@/lib/usageDb.js", () => ({

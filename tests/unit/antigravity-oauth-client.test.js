@@ -17,9 +17,12 @@ describe("antigravity oauth client (deduped)", () => {
   });
 
   it("registry transport keeps clientId/clientSecret", async () => {
+    const { ANTIGRAVITY_OAUTH_CLIENT } = await import("../../open-sse/providers/shared.js");
     const ag = (await import("../../open-sse/providers/registry/antigravity.js")).default;
     expect(ag.transport.clientId).toBe(EXPECTED.clientId);
     expect(ag.transport.clientSecret).toBe(EXPECTED.clientSecret);
+    expect(ag.transport.clientId).toBe(ANTIGRAVITY_OAUTH_CLIENT.clientId);
+    expect(ag.transport.clientSecret).toBe(ANTIGRAVITY_OAUTH_CLIENT.clientSecret);
   });
 
   it("google client shared by gemini + gemini-cli", async () => {
@@ -29,6 +32,10 @@ describe("antigravity oauth client (deduped)", () => {
     const gc = (await import("../../open-sse/providers/registry/gemini-cli.js")).default;
     expect(gemini.transport.clientSecret).toBe(GOOGLE.clientSecret);
     expect(gc.transport.clientSecret).toBe(GOOGLE.clientSecret);
+    expect(gemini.transport.clientId).toBe(GOOGLE_OAUTH_CLIENT.clientId);
+    expect(gemini.transport.clientSecret).toBe(GOOGLE_OAUTH_CLIENT.clientSecret);
+    expect(gc.transport.clientId).toBe(GOOGLE_OAUTH_CLIENT.clientId);
+    expect(gc.transport.clientSecret).toBe(GOOGLE_OAUTH_CLIENT.clientSecret);
   });
 
   // Guard: oauth.js must spread shared clients + derive from registry (PROVIDER_OAUTH).

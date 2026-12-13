@@ -399,19 +399,20 @@ describe("zcode thinking + vision", () => {
     expect(getThinkingLevels("zcode", "GLM-5.2")).toEqual(["none", "high", "max"]);
   });
 
-  it("maps unsupported effort levels to the nearest supported tier", () => {
-    expect(mapEffortToSupportedLevel("xhigh", ["low", "high", "max"])).toBe("max");
-    expect(mapEffortToSupportedLevel("medium", ["low", "high", "max"])).toBe("high");
+  it("drops unsupported effort levels instead of snapping to a tier", () => {
+    expect(mapEffortToSupportedLevel("xhigh", ["low", "high", "max"])).toBeNull();
+    expect(mapEffortToSupportedLevel("medium", ["low", "high", "max"])).toBeNull();
     expect(mapEffortToSupportedLevel("minimal", ["low", "high", "max"])).toBe("low");
-    expect(mapEffortToSupportedLevel("max", ["low", "high"])).toBe("high");
-    expect(mapEffortToSupportedLevel("xhigh", ["low", "high"])).toBe("high");
+    expect(mapEffortToSupportedLevel("max", ["low", "high"])).toBeNull();
+    expect(mapEffortToSupportedLevel("xhigh", ["low", "high"])).toBeNull();
+    expect(mapEffortToSupportedLevel("high", ["low", "high", "max"])).toBe("high");
   });
 
   it("applies the GLM-5.3 Anthropic thinking wire", () => {
     const xhigh = { messages: [] };
     applyThinking("claude", "GLM-5.3-Flash", xhigh, "zcode", { mode: "level", level: "xhigh" });
     expect(xhigh.thinking).toEqual({ type: "enabled" });
-    expect(xhigh.output_config).toEqual({ effort: "max" });
+    expect(xhigh.output_config).toBeUndefined();
 
     const none = { messages: [] };
     applyThinking("claude", "GLM-5.3", none, "zcode", { mode: "none" });
@@ -432,7 +433,7 @@ describe("zcode thinking + vision", () => {
     const low = { messages: [] };
     applyThinking("claude", "GLM-5.2", low, "zcode", { mode: "level", level: "low" });
     expect(low.thinking).toEqual({ type: "enabled" });
-    expect(low.output_config).toEqual({ effort: "high" });
+    expect(low.output_config).toBeUndefined();
   });
 
   it("forces streaming upstream for non-stream clients", () => {

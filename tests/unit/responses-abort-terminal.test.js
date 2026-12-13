@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { createDisconnectAwareStream, pipeWithDisconnect, createStreamController } from "../../open-sse/utils/streamHandler.js";
+import { createDisconnectAwareStream, pipeWithDisconnect, createStreamController } from "../../open-sse/utils/stream.js";
 import { buildAbortedResponsesTerminalBytes } from "../../open-sse/utils/responsesStreamHelpers.js";
-import { buildStreamErrorBytes } from "../../open-sse/utils/streamHelpers.js";
+import { buildStreamErrorBytes } from "../../open-sse/utils/stream.js";
 import { FORMATS } from "../../open-sse/translator/formats.js";
 
 // Minimal stream controller stub
