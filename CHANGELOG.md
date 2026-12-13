@@ -1,3 +1,9 @@
+## [0.9.1](https://github.com/d0nj/9router/compare/v0.9.0...v0.9.1) (2026-12-13)
+
+### Bug Fixes
+
+* **chatgpt:** lock sharing-limit accounts for 1h instead of 300s backoff cap ([b6b6702](https://github.com/d0nj/9router/commit/b6b6702155f9b70deb48216c4e27afbbe40b4a35))
+
 # [0.9.0](https://github.com/d0nj/9router/compare/v0.8.1...v0.9.0) (2026-12-13)
 
 ### Features
