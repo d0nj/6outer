@@ -1,3 +1,9 @@
+# [0.9.0](https://github.com/d0nj/9router/compare/v0.8.1...v0.9.0) (2026-12-13)
+
+### Features
+
+* **chatgpt:** add gpt-6.3-astra models ([cbdff0d](https://github.com/d0nj/9router/commit/cbdff0df725b6795629ff784d0e41cd8e1cd0882))
+
 ## [0.8.1](https://github.com/d0nj/9router/compare/v0.8.0...v0.8.1) (2026-12-12)
 
 ### Bug Fixes
