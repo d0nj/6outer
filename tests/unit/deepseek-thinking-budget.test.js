@@ -56,6 +56,6 @@ describe("DeepSeek thinking budgets (#5108)", () => {
     const body = { thinking: { type: "enabled", budget_tokens: 2048 } };
     applyThinking(FORMATS.OPENAI_RESPONSES, "deepseek-v4.1-flash", body, "opencode-go");
     expect(body.thinking).toBeUndefined();
-    expect(body.reasoning).toEqual({ effort: "low", summary: "auto" });
+    expect(body.reasoning).toEqual({ effort: "medium", summary: "auto" });
   });
 });

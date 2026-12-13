@@ -22,9 +22,9 @@ describe("OpenCode free-lane GLM-5.3 is effort-only", () => {
   it.each([
     ["reasoning_effort: high", { reasoning_effort: "high" }, "high"],
     ["reasoning_effort: max", { reasoning_effort: "max" }, "max"],
-    ["reasoning_effort: xhigh", { reasoning_effort: "xhigh" }, "max"],
+    ["reasoning_effort: xhigh", { reasoning_effort: "xhigh" }, undefined],
     ["reasoning_effort: none", { reasoning_effort: "none" }, "low"],
-    ["claude thinking enabled", { thinking: { type: "enabled", budget_tokens: 8192 } }, "high"],
+    ["claude thinking enabled", { thinking: { type: "enabled", budget_tokens: 4096 } }, "high"],
   ])("%s lands on the model's own effort set without `thinking`", (_label, seed, effort) => {
     for (const id of models) {
       const body = applyThinking("openai", id, { model: id, messages: [], ...structuredClone(seed) }, "opencode");

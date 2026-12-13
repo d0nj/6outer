@@ -23,8 +23,14 @@ const SPECIALIZED = new Set([
   "xiaomi-tokenplan", "mimo-free",
 ]);
 
-// Per-process / per-request values: kimi's random device name, minimax's session UUID.
-const VOLATILE_HEADERS = new Set(["x-msh-device-name", "x-mavis-session-id"]);
+// Per-process / per-request values: kimi's random device name, minimax's session UUID,
+// codebuddy's per-request conversation ids, and host-dependent fields (platform,
+// arch, node version, timezone, app version) that differ across machines.
+const VOLATILE_HEADERS = new Set([
+  "x-msh-device-name", "x-mavis-session-id",
+  "x-conversation-id", "x-conversation-request-id", "x-conversation-message-id", "x-request-id",
+  "x-platform", "x-platform-version", "x-msh-device-model", "x-mavis-timezone-offset",
+]);
 
 // Sanitize headers: strip tokens + dynamic time fields (kimi X-Msh-Device-Id) so snapshots stay stable.
 function sanitize(headers) {
@@ -35,6 +41,9 @@ function sanitize(headers) {
       ? v.replace(/Bearer .+/, "Bearer <TOK>")
           .replace(/sk-test-APIKEY|tok-test-ACCESS/g, "<CRED>")
           .replace(/kimi-\d{10,}/g, "kimi-<TS>")
+          .replace(/9Router\/[\d.]+/g, "9Router/<VER>")
+          .replace(/CodeBuddy\/[\d.]+/g, "CodeBuddy/<VER>")
+          .replace(/\b\d+\.\d+\.\d+\b/g, "<VER>")
       : v;
   }
   return out;

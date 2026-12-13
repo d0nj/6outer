@@ -48,11 +48,11 @@ describe("compressWithHeadroom openai-responses format (#1998)", () => {
     expect(typeof body.input[0].content).not.toBe("string");
   });
 
-  it("skips Responses tool/reasoning history instead of collapsing it into a message (#2132)", async () => {
+  it("compresses only plain-text Responses tool outputs in place, preserving reasoning history (#2132, a440ef43)", async () => {
     global.fetch = vi.fn(async () => ({
       ok: true,
       json: async () => ({
-        messages: [{ role: "user", content: "compressed tool history" }],
+        messages: [{ role: "tool", tool_call_id: "headroom-tool-0", content: "k" }],
         tokens_saved: 10,
       }),
     }));
@@ -99,9 +99,13 @@ describe("compressWithHeadroom openai-responses format (#1998)", () => {
       diagnostics,
     });
 
-    expect(data).toBeNull();
-    expect(global.fetch).not.toHaveBeenCalled();
-    expect(body.input).toEqual(input);
-    expect(diagnostics.reason).toBe("skipped: openai-responses tool/reasoning input is not safe to compress");
+    expect(data).not.toBeNull();
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    expect(body.input[0]).toEqual(input[0]);
+    expect(body.input[1]).toEqual(input[1]);
+    expect(body.input[2].output).toBe("k");
+    expect(body.input[3]).toEqual(input[3]);
+    const sent = JSON.parse(global.fetch.mock.calls[0][1].body);
+    expect(sent.messages).toEqual([{ role: "tool", tool_call_id: "headroom-tool-0", content: "ok" }]);
   });
 });

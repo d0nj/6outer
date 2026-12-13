@@ -397,9 +397,10 @@ describe("DevinCliExecutor ACP session/new", () => {
     }
   });
 
-  it("does not set XDG_CONFIG_HOME when DEVIN_MCP_SERVERS is absent", async () => {
+  it("does not override XDG_CONFIG_HOME when DEVIN_MCP_SERVERS is absent", async () => {
+    const inherited = process.env.XDG_CONFIG_HOME;
     const { child } = await runExecute();
-    expect(child.opts.env.XDG_CONFIG_HOME).toBeUndefined();
+    expect(child.opts.env.XDG_CONFIG_HOME).toBe(inherited);
   });
 
   it("exposes body.tools as an MCP server (sets XDG_CONFIG_HOME + writes script)", async () => {

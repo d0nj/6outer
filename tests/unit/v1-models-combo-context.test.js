@@ -31,7 +31,7 @@ async function modelsWithCombo(providerId, modelId, combos) {
       provider === providerId && model === modelId ? syncedLimits : null,
   });
   try {
-    return await buildModelsList(["llm"]);
+    return await buildModelsList(["llm"], { skipDynamicFetch: true });
   } finally {
     setCatalogSource(null);
   }
@@ -52,7 +52,7 @@ describe("/v1/models combo limits", () => {
       getLimits: (provider, model) => provider === "kenari" && model === modelId ? syncedLimits : null,
     });
     try {
-      const models = await buildModelsList(["llm"]);
+      const models = await buildModelsList(["llm"], { skipDynamicFetch: true });
       expect(models.find((model) => model.id === `kenari/${modelId}`)).toMatchObject({
         context_length: 180000, max_completion_tokens: 16000,
       });

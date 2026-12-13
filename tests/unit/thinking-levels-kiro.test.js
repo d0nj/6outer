@@ -23,13 +23,14 @@ describe("getThinkingLevels for Kiro", () => {
     }
   });
 
-  it("passes xhigh/max through on the wire for 4.7+, clamps xhigh on 4.6", () => {
+  it("passes xhigh/max through on the wire for 4.7+, drops xhigh on 4.6", () => {
     const xhigh = { output_config: { effort: "xhigh" } };
     expect(buildKiroAdditionalModelRequestFieldsForModel(xhigh, "claude-sonnet-5")?.output_config?.effort).toBe("xhigh");
     expect(buildKiroAdditionalModelRequestFieldsForModel({ output_config: { effort: "max" } }, "claude-opus-4.6")?.output_config?.effort).toBe("max");
     expect(buildKiroAdditionalModelRequestFieldsForModel(xhigh, "claude-opus-4.6")?.output_config?.effort).toBe("high");
-    // Anthropic-wire path: suffix override sends real xhigh on 4.7+, high on 4.6.
+    // Anthropic-wire path: suffix override sends real xhigh on 4.7+; on 4.6 the
+    // unadvertised xhigh is dropped (LiteLLM semantics), not clamped to high.
     expect(applyThinking("claude", "claude-opus-5.5(xhigh)", { messages: [] }, "claude").output_config?.effort).toBe("xhigh");
-    expect(applyThinking("claude", "claude-opus-4.6(xhigh)", { messages: [] }, "claude").output_config?.effort).toBe("high");
+    expect(applyThinking("claude", "claude-opus-4.6(xhigh)", { messages: [] }, "claude").output_config?.effort).toBeUndefined();
   });
 });

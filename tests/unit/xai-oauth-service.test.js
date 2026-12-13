@@ -1,11 +1,17 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 describe("xai/oauth service", () => {
+  let fetchStub;
   beforeEach(() => {
     vi.resetModules();
     vi.restoreAllMocks();
-    vi.stubGlobal("fetch", vi.fn());
+    fetchStub = vi.fn();
+    vi.stubGlobal("fetch", fetchStub);
   });
+
+  function restubFetch() {
+    vi.stubGlobal("fetch", fetchStub);
+  }
 
   it("validates discovered endpoints are https x.ai URLs", async () => {
     const { validateOAuthEndpoint } = await import("../../src/lib/oauth/services/xai.js");
@@ -22,7 +28,7 @@ describe("xai/oauth service", () => {
   });
 
   it("discovers endpoints without custom user-agent headers", async () => {
-    fetch.mockResolvedValueOnce({
+    fetchStub.mockResolvedValueOnce({
       ok: true,
       json: async () => ({
         authorization_endpoint: "https://auth.x.ai/oauth2/authorize",
@@ -64,7 +70,7 @@ describe("xai/oauth service", () => {
   });
 
   it("generates dashboard auth data with CLIProxyAPI PKCE size and discovered endpoints", async () => {
-    fetch.mockResolvedValueOnce({
+    fetchStub.mockResolvedValueOnce({
       ok: true,
       json: async () => ({
         authorization_endpoint: "https://auth.x.ai/oauth2/authorize-from-discovery",
@@ -73,6 +79,7 @@ describe("xai/oauth service", () => {
     });
 
     const { generateAuthData } = await import("../../src/lib/oauth/providers.js");
+    restubFetch();
     const data = await generateAuthData("xai", "http://127.0.0.1:56121/callback");
     const parsed = new URL(data.authUrl);
 
@@ -85,7 +92,7 @@ describe("xai/oauth service", () => {
   });
 
   it("exchanges dashboard codes against the discovered xAI token endpoint", async () => {
-    const fetchMock = fetch;
+    const fetchMock = fetchStub;
     fetchMock
       .mockResolvedValueOnce({
         ok: true,
@@ -104,6 +111,7 @@ describe("xai/oauth service", () => {
       });
 
     const { exchangeTokens } = await import("../../src/lib/oauth/providers.js");
+    restubFetch();
     const tokens = await exchangeTokens(
       "xai",
       "auth-code",

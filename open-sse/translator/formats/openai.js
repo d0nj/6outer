@@ -53,7 +53,11 @@ export function filterToOpenAIFormat(body, opts = {}) {
       if (filteredContent.length === 0) {
         filteredContent.push({ type: OPENAI_BLOCK.TEXT, text: "" });
       }
-      
+
+      if (!keepCache && opts.flattenTextContent && filteredContent.every((block) => block.type === OPENAI_BLOCK.TEXT)) {
+        return { ...msg, content: filteredContent.map((block) => block.text || "").join("\n") };
+      }
+
       return { ...msg, content: filteredContent };
     }
     

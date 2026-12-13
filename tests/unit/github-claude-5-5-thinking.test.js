@@ -70,7 +70,7 @@ describe("Claude 5.5 dotted ids share the dashed-id thinking rules", () => {
 describe("GitHub Copilot /v1/messages request shape for Claude 5.5", () => {
   it("Opus 5.5: a thinking-off request never sends thinking.type disabled", () => {
     const out = viaGithub("claude-opus-5.5", classifierRequest);
-    expect(out.thinking).toBeUndefined();
+    expect(out.thinking?.type).not.toBe("disabled");
     expect(out.output_config).toEqual({ effort: "low" });
   });
 

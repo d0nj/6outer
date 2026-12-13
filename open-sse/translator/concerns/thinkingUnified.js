@@ -241,6 +241,7 @@ function levelOrDrop(level, supportedLevels) {
   const levels = declaredEffortLevels(supportedLevels);
   if (!levels.length) return level;
   if (levels.includes(level)) return level;
+  if (level === "ultra" && levels.includes("max")) return "max";
   dbg("THINK", `dropping unsupported reasoning_effort "${level}"`);
   return null;
 }
@@ -258,10 +259,18 @@ export function mapEffortToSupportedLevel(level, supportedLevels) {
 
 function toGeminiThinkingLevel(cfg, supportedLevels) {
   const raw = (cfg.mode === "auto" ? "high" : (toLevel(cfg) || "high")).toLowerCase();
+  const declared = declaredEffortLevels(supportedLevels);
+  if (raw === "max") {
+    if (declared.includes("max")) return "max";
+    if (declared.includes("xhigh")) return "xhigh";
+    dbg("THINK", `dropping unsupported Gemini thinking level "${raw}"`);
+    return null;
+  }
   const level = effortToThinkingLevel(raw);
   if (!level) return null;
-  const declared = declaredEffortLevels(supportedLevels);
   if (declared.length && !declared.includes(level)) {
+    const floor = declared.find((l) => l !== "none");
+    if (level === "minimal" && floor) return floor;
     dbg("THINK", `dropping unsupported Gemini thinking level "${level}"`);
     return null;
   }
@@ -364,7 +373,12 @@ function applyFormat(fmt, body, cfg, caps, supportedLevels, display, model = "",
   const none = cfg.mode === "none";
   const canDisable = caps.thinkingCanDisable !== false;
   // Model cannot disable thinking → clamp "none" to minimal effort instead.
-  const eff = none && !canDisable ? { mode: "level", level: "minimal" } : cfg;
+  // Models that do not advertise "minimal" take the lowest advertised level
+  // (LiteLLM: disable/none -> minimal, or low when minimal is unsupported) so
+  // the clamp survives the OpenAI intermediate hop instead of being dropped.
+  const eff = none && !canDisable
+    ? { mode: "level", level: declaredEffortLevels(supportedLevels).includes("minimal") ? "minimal" : (declaredEffortLevels(supportedLevels).find((l) => l !== "none") || "minimal") }
+    : cfg;
 
   switch (fmt) {
     case "openai": {
@@ -398,7 +412,7 @@ function applyFormat(fmt, body, cfg, caps, supportedLevels, display, model = "",
       // defaults to "omitted" there, so dropping it hides the thinking text. A
       // thinking-off request (clamped to minimal) asks for no thinking text.
       if (canDisable) body.thinking = { type: "adaptive", ...(display ? { display } : {}) };
-      else if (display && level !== "minimal" && /claude/i.test(model)) body.thinking = { type: "adaptive", display };
+      else if (display && level !== "minimal" && !none && /claude/i.test(model)) body.thinking = { type: "adaptive", display };
       else delete body.thinking;
       // Claude effort has no "minimal" (always-on models clamp "none" to it):
       // LiteLLM maps minimal -> low and passes the rest verbatim. An xhigh
@@ -427,6 +441,16 @@ function applyFormat(fmt, body, cfg, caps, supportedLevels, display, model = "",
     }
     case "gemini-level": {
       let level = none ? "minimal" : toGeminiThinkingLevel(eff, supportedLevels);
+      if (level === "minimal") {
+        const declared = declaredEffortLevels(supportedLevels);
+        if (declared.length && !declared.includes("minimal")) {
+          level = declared.find((l) => l !== "none") || level;
+        }
+      }
+      if (!level && /gemini-4/i.test(model) && toLevel(eff) === "xhigh") {
+        const declared = declaredEffortLevels(supportedLevels);
+        if (declared.includes("high")) level = "high";
+      }
       if (!level) { dbg("THINK", `dropping unsupported Gemini effort for ${model}`); break; }
       setGeminiThinking(body, { thinkingLevel: level, includeThoughts: level !== "minimal" });
       ensureGeminiOutputFloor(body, geminiLevelOutputFloor(level), caps);

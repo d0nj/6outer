@@ -105,7 +105,7 @@ describe("OpenCode Free Muse Spark thinking", () => {
     expect(body.max_output_tokens).toBeUndefined();
   });
 
-  it("translates Chat Completions max thinking into a Responses request", () => {
+  it("translates Chat Completions thinking into a Responses request (max dropped, unadvertised)", () => {
     const body = {
       model: `oc/${MODEL}`,
       messages: [{ role: "user", content: "Think, then answer: 2 + 2?" }],
@@ -126,7 +126,7 @@ describe("OpenCode Free Muse Spark thinking", () => {
       connectionId: "opencode-muse-spark-translation-test",
     });
 
-    expect(out.reasoning).toEqual({ effort: "xhigh", summary: "auto" });
+    expect(out.reasoning).toBeUndefined();
     expect(out.max_output_tokens).toBe(131072);
     expect(out.max_tokens).toBeUndefined();
   });

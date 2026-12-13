@@ -12,6 +12,7 @@ const v1ModelsRoute = read("src/app/api/v1/models/route.js");
 const testUtils = read("src/app/api/providers/[id]/test/testUtils.js");
 const translatorSendRoute = read("src/app/api/translator/send/route.js");
 const providerPage = read("src/app/(dashboard)/dashboard/providers/[id]/page.js");
+const liveResolvers = read("open-sse/services/liveModelResolvers.js");
 
 describe("chatgpt surfaces", () => {
   it("wires the chatgpt server-side OAuth flow in OAuthModal", () => {
@@ -46,12 +47,12 @@ describe("chatgpt surfaces", () => {
   });
 
   it("exposes chatgpt live models in v1 models with its own eligibility helper", () => {
-    expect(v1ModelsRoute).toContain("chatgpt: async (conn) => {");
     expect(v1ModelsRoute).toContain("isEligibleChatGPTConnection");
     expect(v1ModelsRoute).toContain('conn?.provider === "chatgpt" && isChatGPTSharingConnection(conn)');
-    expect(v1ModelsRoute).toContain("fetchChatGPTModels");
     expect(v1ModelsRoute).toContain("refreshChatGPTAndPersist");
-    expect(v1ModelsRoute).toContain("if (!isChatGPTSharingConnection(conn)) return null;");
+    expect(liveResolvers).toContain("chatgpt: async (conn, ctx) => {");
+    expect(liveResolvers).toContain("fetchChatGPTModels");
+    expect(liveResolvers).toContain("if (!isChatGPTSharingConnection(conn)) return null;");
   });
 
   it("probes chatgpt connections through the models endpoint in provider tests", () => {

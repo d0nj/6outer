@@ -3,7 +3,7 @@ import { FORMATS } from "../formats.js";
 import { adjustMaxTokens } from "../formats/maxTokens.js";
 import { encodeDataUri } from "../concerns/image.js";
 import { ROLE, OPENAI_BLOCK, CLAUDE_BLOCK } from "../schema/index.js";
-import { collapseTextParts, stripAnthropicBillingHeader } from "../concerns/message.js";
+import { flattenTextParts, stripAnthropicBillingHeader } from "../concerns/message.js";
 
 // Convert Claude request to OpenAI format
 export function claudeToOpenAIRequest(model, body, stream, credentials, opts = {}) {
@@ -253,7 +253,7 @@ function convertClaudeMessage(msg, opts = {}) {
     // If has tool results, return array of tool messages
     if (toolResults.length > 0) {
       if (parts.length > 0) {
-        return [...toolResults, { role: ROLE.USER, content: collapseTextParts(parts, opts) }];
+        return [...toolResults, { role: ROLE.USER, content: flattenTextParts(parts, opts) }];
       }
       return toolResults;
     }
@@ -262,7 +262,7 @@ function convertClaudeMessage(msg, opts = {}) {
     if (toolCalls.length > 0) {
       const result = { role: ROLE.ASSISTANT };
       if (parts.length > 0) {
-        result.content = collapseTextParts(parts, opts);
+        result.content = flattenTextParts(parts, opts);
       }
       result.tool_calls = toolCalls;
       return result;
@@ -272,7 +272,7 @@ function convertClaudeMessage(msg, opts = {}) {
     if (parts.length > 0) {
       return {
         role,
-        content: collapseTextParts(parts, opts)
+        content: flattenTextParts(parts, opts)
       };
     }
     

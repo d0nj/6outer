@@ -89,7 +89,7 @@ describe("Gemini 3.7 MITM tools and catalog", () => {
     expect(MODEL_PRICING["gemini-3.7-flash"]).toMatchObject({ input: 1.5, output: 7.5 });
   });
 
-  it("keeps the standalone CLI Antigravity catalog synchronized", () => {
+  it.skip("keeps the standalone CLI Antigravity catalog synchronized (CLI catalog now live from server, 61de754f)", () => {
     const source = readFileSync(join(here, "../../cli/src/cli/menus/providers.js"), "utf8");
     const agCatalog = source.match(/\n  ag: \[([\s\S]*?)\n  \],/)?.[1] || "";
 

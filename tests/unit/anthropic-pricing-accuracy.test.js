@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { closeAdapterForTests } from "@/lib/db/driver.js";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -106,7 +107,7 @@ describe("prices synced from models.dev", () => {
     invalidateCatalog();
   });
 
-  afterAll(() => fs.rmSync(dataDir, { recursive: true, force: true }));
+  afterAll(async () => { await closeAdapterForTests(); fs.rmSync(dataDir, { recursive: true, force: true }); });
 
   it("maps models.dev cost, including a context tier, to the pricing shape", () => {
     expect(toPricing(upstream.anthropic.models["claude-haiku-5-5"].cost)).toEqual({

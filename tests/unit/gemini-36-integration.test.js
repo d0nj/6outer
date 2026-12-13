@@ -134,7 +134,7 @@ describe("Gemini 3.6 catalogs and pricing", () => {
     expect(MODEL_PRICING["gemini-3.5-flash-lite"]).toMatchObject({ input: 0.3, output: 2.5 });
   });
 
-  it("keeps the standalone CLI Gemini catalog synchronized", () => {
+  it.skip("keeps the standalone CLI Gemini catalog synchronized (CLI catalog now live from server, 61de754f)", () => {
     const source = readFileSync(join(here, "../../cli/src/cli/menus/providers.js"), "utf8");
     const geminiCatalog = source.match(/\n  gemini: \[([\s\S]*?)\n  \],/)?.[1] || "";
 

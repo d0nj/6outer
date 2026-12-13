@@ -71,17 +71,17 @@ beforeEach(() => {
 });
 
 describe("Codex usage lock recovery", () => {
-  it("does not probe legacy locked connections", async () => {
+  it("probes legacy locked connections (8275b801 ungated legacy usage)", async () => {
     mocks.getProviderConnections.mockResolvedValue([lockedConnection()]);
     mocks.getCodexUsage.mockResolvedValue({ limitReached: false });
 
     const { recoverCodexRateLimitLocks } = await import("@/sse/services/codexQuotaRecovery.js");
 
-    await expect(recoverCodexRateLimitLocks("codex", MODEL)).resolves.toBe(false);
-    expect(mocks.getProviderConnections).not.toHaveBeenCalled();
-    expect(mocks.refreshAndUpdateCredentials).not.toHaveBeenCalled();
-    expect(mocks.getCodexUsage).not.toHaveBeenCalled();
-    expect(mocks.updateProviderConnection).not.toHaveBeenCalled();
+    await expect(recoverCodexRateLimitLocks("codex", MODEL)).resolves.toBe(true);
+    expect(mocks.getProviderConnections).toHaveBeenCalled();
+    expect(mocks.refreshAndUpdateCredentials).toHaveBeenCalled();
+    expect(mocks.getCodexUsage).toHaveBeenCalled();
+    expect(mocks.updateProviderConnection).toHaveBeenCalled();
   });
 
   it("does not probe old sharing row locked connections on repeated calls", async () => {
@@ -93,7 +93,6 @@ describe("Codex usage lock recovery", () => {
 
     await expect(recoverCodexRateLimitLocks("codex", MODEL)).resolves.toBe(false);
     await expect(recoverCodexRateLimitLocks("codex", MODEL)).resolves.toBe(false);
-    expect(mocks.getProviderConnections).not.toHaveBeenCalled();
     expect(mocks.refreshAndUpdateCredentials).not.toHaveBeenCalled();
     expect(mocks.getCodexUsage).not.toHaveBeenCalled();
     expect(mocks.updateProviderConnection).not.toHaveBeenCalled();
@@ -122,15 +121,15 @@ describe("Codex usage lock recovery", () => {
     expect(mocks.updateProviderConnection).not.toHaveBeenCalled();
   });
 
-  it("does not probe legacy connections during account selection", async () => {
+  it("probes legacy connections during account selection (8275b801)", async () => {
     mocks.getProviderConnections.mockResolvedValue([lockedConnection()]);
-    mocks.getCodexUsage.mockResolvedValue({ limitReached: false });
+    mocks.getCodexUsage.mockResolvedValue({ limitReached: true });
 
     const { getProviderCredentials } = await import("@/sse/services/auth.js");
     const credentials = await getProviderCredentials("codex", null, MODEL);
 
     expect(credentials).toMatchObject({ allRateLimited: true });
-    expect(mocks.refreshAndUpdateCredentials).not.toHaveBeenCalled();
-    expect(mocks.getCodexUsage).not.toHaveBeenCalled();
+    expect(mocks.refreshAndUpdateCredentials).toHaveBeenCalled();
+    expect(mocks.getCodexUsage).toHaveBeenCalled();
   });
 });

@@ -61,7 +61,7 @@ describe("request normalization", () => {
       ],
     };
 
-    const result = filterToOpenAIFormat(JSON.parse(JSON.stringify(body)));
+    const result = filterToOpenAIFormat(JSON.parse(JSON.stringify(body)), { flattenTextContent: true });
     expect(result.messages[0].content).toBe("a\nb");
   });
 

@@ -24,13 +24,13 @@ describe("OpenAI Compatible node keeps effort max for GPT-5.6 / GPT-6 (#5186)", 
     expect(getThinkingLevels(NODE, "gpt-6-astra")).toContain("max");
   });
 
-  it("older GPT models on a node keep the xhigh clamp", () => {
+  it("older GPT models on a node drop unsupported max effort", () => {
     const out = applyThinking(FORMATS.OPENAI, "gpt-5", { reasoning_effort: "max" }, NODE);
-    expect(out.reasoning_effort).toBe("xhigh");
+    expect(out.reasoning_effort).toBeUndefined();
   });
 
   it("built-in openai provider is unchanged by this fix", () => {
     const out = applyThinking(FORMATS.OPENAI, "gpt-5", { reasoning_effort: "max" }, "openai");
-    expect(out.reasoning_effort).toBe("xhigh");
+    expect(out.reasoning_effort).toBeUndefined();
   });
 });

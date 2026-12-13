@@ -645,6 +645,14 @@ export function parseSSELine(line, format = null) {
     return null;
   }
 
+  if (line.trimStart().startsWith("{")) {
+    try {
+      return JSON.parse(line.trim());
+    } catch {
+      return null;
+    }
+  }
+
   // Standard SSE format: "data: {...}"
   if (line.charCodeAt(0) !== 100) return null; // 'd' = 100
 

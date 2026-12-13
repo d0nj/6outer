@@ -5,6 +5,8 @@ import os from "node:os";
 import path from "node:path";
 import { describe, it, beforeAll, afterAll, vi } from "vitest";
 
+const RUN_BENCHMARK = process.env.RUN_BENCHMARK === "1";
+
 const N_ITEMS = 500;
 const N_QUERIES = 200;
 
@@ -49,7 +51,7 @@ afterAll(() => {
   else process.env.DATA_DIR = originalDataDir;
 });
 
-describe("DB Benchmark — SQLite vs Lowdb", () => {
+describe.skipIf(!RUN_BENCHMARK)("DB Benchmark — SQLite vs Lowdb (manual: RUN_BENCHMARK=1)", () => {
   it(`INSERT ${N_ITEMS} provider connections`, async () => {
     console.log(`\n[INSERT ${N_ITEMS}]`);
 

@@ -9,6 +9,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
+import { closeAdapterForTests } from "@/lib/db/driver.js";
 
 vi.mock("next/server", () => ({
   NextResponse: {
@@ -47,8 +48,8 @@ beforeAll(async () => {
   ({ POST } = await import("../../src/app/api/oauth/[provider]/[action]/route.js"));
 });
 
-afterAll(() => {
-  if (tempDir) fs.rmSync(tempDir, { recursive: true, force: true });
+afterAll(async () => {
+  await closeAdapterForTests(); if (tempDir) fs.rmSync(tempDir, { recursive: true, force: true });
   if (originalDataDir === undefined) delete process.env.DATA_DIR;
   else process.env.DATA_DIR = originalDataDir;
 });

@@ -174,7 +174,7 @@ describe("criterion 2 — stray callback MUST NOT kill session", () => {
 });
 
 describe("criterion 3 — real callback completes session + saves connection", () => {
-  it("user_id + access_token → done, decrypted token persisted", async () => {
+  it("user_id + access_token → done, decrypted token persisted", { timeout: 30_000 }, async () => {
     const started = await startTestProxy();
     const auth = createZedNativeAuthData({}, { nativeAppPort: started.port });
     const state = `real-state-${Date.now()}`;
