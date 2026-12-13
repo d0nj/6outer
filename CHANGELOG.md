@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.6.6](https://github.com/d0nj/6outer/compare/v0.6.5...v0.6.6) (2026-12-13)
+
+
+### Features
+
+* proxy hardening, resilient accounting, and usage UI rebuild ([7e21c7d](https://github.com/d0nj/6outer/commit/7e21c7d6a2b13480c1b6fa318f09cd80deb7d885))
+
+
+### Bug Fixes
+
+* **tests:** make vitest suite green in CI ([d559709](https://github.com/d0nj/6outer/commit/d55970922c0af4f3b800941362cb88976a2560b5))
+
 ## [0.6.5](https://github.com/d0nj/6outer/compare/v0.6.4...v0.6.5) (2026-12-13)
 
 
