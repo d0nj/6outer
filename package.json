@@ -17,7 +17,7 @@
   "scripts": {
     "dev": "next dev --port 20127",
     "build": "next build",
-    "lint": "eslint .",
+    "lint": "oxlint",
     "postbuild": "node scripts/copy-standalone-assets.mjs",
     "postbuild:bun": "node scripts/copy-standalone-assets.mjs",
     "start": "node custom-server.js --port 20127",
@@ -56,11 +56,11 @@
   "comment_playwright_core": "devDependency only (keeps end-user installs small); open-sse/services/lazyRuntime.js downloads it + wreq-js on first use into <DATA_DIR>/runtime. playwright-core ships no browser binaries (run `npx playwright-core install chromium` or point OBSCURA_CDP_ENDPOINT/cloakbrowser at a stealth engine)",
   "devDependencies": {
     "@tailwindcss/postcss": "^4.1.18",
-    "eslint": "^9.39.5",
-    "eslint-config-next": "16.5.1",
+    "oxlint": "^1.97.0",
     "playwright-core": "^1.62.1",
     "postcss": "^8.5.6",
     "tailwindcss": "^4",
+    "typescript": "^7.0.2",
     "wreq-js": "^3.3.0"
   },
   "overrides": {

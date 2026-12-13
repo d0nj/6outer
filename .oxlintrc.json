@@ -1,0 +1,4 @@
+{
+  "plugins": ["eslint", "react", "unicorn", "oxc", "typescript", "nextjs"],
+  "ignorePatterns": [".next/**", "out/**", "build/**", "next-env.d.ts"]
+}
