@@ -18,6 +18,9 @@ permissions:
 jobs:
   build:
     name: Build and push linux/amd64
+    if: >-
+      github.ref_type == 'tag' ||
+      !contains(github.event.commits[0].message, 'release-please--branches')
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
