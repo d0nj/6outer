@@ -3,14 +3,16 @@
   "release-type": "node",
   "packages": {
     ".": {
-      "package-name": "9router",
+      "package-name": "6outer",
       "changelog-path": "CHANGELOG.md",
+      "include-component-in-tag": false,
       "bump-minor-pre-major": true,
       "bump-patch-for-minor-pre-major": true,
       "extra-files": [
         {
           "type": "json",
-          "path": "cli/package.json"
+          "path": "cli/package.json",
+          "jsonpath": "$.version"
         }
       ]
     }

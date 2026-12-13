@@ -15,7 +15,7 @@ import { buildCursorHeaders } from "../utils/cursorChecksum.js";
 import { resolveCursorModels, resolveAutoModelSelection } from "../services/cursorModels.js";
 import { estimateUsage } from "../utils/usageTracking.js";
 import { SSE_DONE, SSE_HEADERS } from "../utils/sseConstants.js";
-import { chatChunkSse, sseChunk } from "../utils/sse.js";
+import { chatChunkSse, sseChunk } from "../utils/stream.js";
 import { FORMATS } from "../translator/formats.js";
 import { ROLE, OPENAI_BLOCK } from "../translator/schema/index.js";
 import { proxyAwareFetch } from "../utils/proxyFetch.js";

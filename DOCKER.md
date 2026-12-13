@@ -1,6 +1,6 @@
 # Docker
 
-Run 9Router in a container. Published image: [`ghcr.io/d0nj/9router`](https://github.com/d0nj/9router/pkgs/container/9router) — `linux/amd64`.
+Run 9Router in a container. Published image: [`ghcr.io/d0nj/6outer`](https://github.com/d0nj/6outer/pkgs/container/9router) — `linux/amd64`.
 
 ---
 
@@ -14,7 +14,7 @@ docker run -d \
   -v "$HOME/.9router:/app/data" \
   -e DATA_DIR=/app/data \
   --name 9router \
-  ghcr.io/d0nj/9router:latest
+  ghcr.io/d0nj/6outer:latest
 ```
 
 App listens on port `20128`. Open: http://localhost:20128
@@ -61,7 +61,7 @@ docker run -d \
   -e HOSTNAME=0.0.0.0 \
   -e DEBUG=true \
   --name 9router \
-  ghcr.io/d0nj/9router:latest
+  ghcr.io/d0nj/6outer:latest
 ```
 
 ## Optional Headroom sidecar
@@ -71,7 +71,7 @@ The 9Router image does not bundle Python or Headroom. To use Headroom in Docker,
 ```yaml
 services:
   9router:
-    image: ghcr.io/d0nj/9router:latest
+    image: ghcr.io/d0nj/6outer:latest
     ports:
       - "20128:20128"
     volumes:
@@ -95,7 +95,7 @@ If Headroom runs on the Docker host instead of as a sidecar, use `http://host.do
 ## Update to latest
 
 ```bash
-docker pull ghcr.io/d0nj/9router:latest
+docker pull ghcr.io/d0nj/6outer:latest
 docker rm -f 9router
 # re-run the quick start command
 ```
@@ -103,7 +103,7 @@ docker rm -f 9router
 To pin a specific version instead of following `latest`, use a numbered image tag:
 
 ```bash
-docker pull ghcr.io/d0nj/9router:0.9.1
+docker pull ghcr.io/d0nj/6outer:0.9.1
 ```
 
 ---
@@ -134,15 +134,15 @@ docker build \
 
 Workflow: `.github/workflows/docker-publish.yml`. It derives its mode from the ref it runs on:
 
-- Continuous mode — every push to `master`, or a manual dispatch on a branch: builds `linux/amd64`, pushes `ghcr.io/d0nj/9router:sha-<full-commit>`, smoke-tests that image against `/api/health`, and only after the smoke test passes promotes `ghcr.io/d0nj/9router:latest` to it.
-- Release mode — a version tag push (`vX.Y.Z`), or a manual dispatch on a tag: validates that the tag (without the leading `v`) equals both `package.json` and `cli/package.json` versions, builds `linux/amd64`, pushes `ghcr.io/d0nj/9router:X.Y.Z`, and smoke-tests it. Release mode does not promote `:latest`; `:latest` tracks healthy `master`, so a tag publish cannot move it backward.
+- Continuous mode — every push to `master`, or a manual dispatch on a branch: builds `linux/amd64`, pushes `ghcr.io/d0nj/6outer:sha-<full-commit>`, smoke-tests that image against `/api/health`, and only after the smoke test passes promotes `ghcr.io/d0nj/6outer:latest` to it.
+- Release mode — a version tag push (`vX.Y.Z`), or a manual dispatch on a tag: validates that the tag (without the leading `v`) equals both `package.json` and `cli/package.json` versions, builds `linux/amd64`, pushes `ghcr.io/d0nj/6outer:X.Y.Z`, and smoke-tests it. Release mode does not promote `:latest`; `:latest` tracks healthy `master`, so a tag publish cannot move it backward.
 
 Version tags are created by Release Please when a release PR is merged (see `.github/workflows/release.yml`). The `v` prefix is used only for the git tag; image tags omit it. The workflow rejects SemVer build metadata such as `v1.2.3+build.7` because the `+` form is not a valid Docker image tag.
 
 For a deployment that must be immutable, pin the image digest instead of a mutable tag:
 
 ```bash
-docker pull ghcr.io/d0nj/9router@sha256:<verified-digest>
+docker pull ghcr.io/d0nj/6outer@sha256:<verified-digest>
 ```
 
 GHCR publishing uses the workflow's `GITHUB_TOKEN` with package write permission.

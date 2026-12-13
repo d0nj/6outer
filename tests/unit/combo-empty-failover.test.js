@@ -277,7 +277,7 @@ describe("inspectSSELine — OpenAI Responses client format", () => {
 // Combos through the real combo.js, each member's Response built by the real streaming
 // pipeline (upstream bytes → client-format transform), per client format.
 describe("combo fall-through per client format (real combo.js + streaming pipeline)", async () => {
-  const { createStreamController } = await import("../../open-sse/utils/streamHandler.js");
+  const { createStreamController } = await import("../../open-sse/utils/stream.js");
   const { handleStreamingResponse, buildOnStreamComplete } = await import("../../open-sse/handlers/chatCore/streamingHandler.js");
   const { handleComboChat } = await import("../../open-sse/services/combo.js");
   const { initTranslators } = await import("../../open-sse/translator/index.js");

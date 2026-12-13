@@ -6,13 +6,12 @@ import { getCapabilitiesForModel } from "../../providers/capabilities.js";
 import { getThinkingLevels } from "../../providers/thinkingLevels.js";
 import { PROVIDERS } from "../../providers/index.js";
 import { LEVEL_TO_BUDGET, budgetToLevel, effortToBudget, effortToThinkingLevel } from "./thinking.js";
+import { dbg } from "../../utils/debugLog.js";
 
 // Map a target wire-format to its native thinking format (when capability has none).
 const FORMAT_TO_NATIVE = {
   openai: "openai",
   "openai-responses": "openai",
-  "openai-response": "openai",
-  codex: "openai",
   claude: "claude-budget",
   gemini: "gemini-budget",
   "gemini-cli": "gemini-budget",
@@ -214,56 +213,59 @@ function toLevel(cfg) {
   return null;
 }
 
-// GLM-5.3 only accepts exactly low|high|max (anything else errors); GLM-5.2 accepts
-// a wider set but z.ai maps low/medium->high and xhigh->max server-side anyway, so
-// this 3-value mapping matches both.
+// GLM-5.3 only accepts exactly low|high|max (anything else errors). Levels
+// outside that set are dropped (null), not substituted — callers then omit
+// reasoning_effort and the z.ai default applies.
 function zaiEffort(level) {
   if (level === "low" || level === "minimal") return "low";
   if (level === "high" || level === "medium") return "high";
-  return "max";
+  if (level === "max") return "max";
+  return null;
 }
 
-function normalizeOpenAILevel(level, supportedLevels) {
-  if (level !== "max" && level !== "ultra") return level;
-  if (supportedLevels?.includes(level)) return level;
-  if (level === "ultra" && supportedLevels?.includes("max")) return "max";
-  return "xhigh";
-}
-
-const EFFORT_ORDER = ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"];
-
-// Map a requested effort onto the model's declared effort set. Unsupported
-// levels move to the nearest higher supported level (e.g. xhigh -> max for
-// low|high|max); if no higher level exists, fall back to the nearest lower one
-// (e.g. max -> high when the model stops at high).
-export function mapEffortToSupportedLevel(level, supportedLevels) {
+// LiteLLM semantics: the client's effort passes through verbatim. When the
+// model declares a supported-level set and the level is not in it, the effort
+// is dropped (and logged) instead of being substituted with a different
+// strength — callers then emit no effort field and the upstream default wins.
+// Only sets that contain effort vocabulary act as allowlists. Picker-only
+// sets (e.g. zai's ["none","thinking"] binary switch) are not effort enums
+// and must not gate an effort value.
+const EFFORT_VOCAB = new Set(["minimal", "low", "medium", "high", "xhigh", "max", "ultra"]);
+function declaredEffortLevels(supportedLevels) {
   const levels = Array.isArray(supportedLevels) ? supportedLevels.filter(Boolean) : [];
-  if (!levels.length) return level && level !== "auto" ? level : "high";
-  if (!level || level === "auto") return levels.includes("high") ? "high" : levels[levels.length - 1];
-  if (levels.includes(level)) return level;
-  const target = EFFORT_ORDER.indexOf(level);
-  if (target < 0) return levels.includes("high") ? "high" : null;
+  return levels.some((l) => EFFORT_VOCAB.has(l)) ? levels : [];
+}
 
-  let up = null;
-  let down = null;
-  for (const candidate of levels) {
-    const index = EFFORT_ORDER.indexOf(candidate);
-    if (index < 0) continue;
-    if (index > target && (up === null || index < EFFORT_ORDER.indexOf(up))) up = candidate;
-    if (index < target && (down === null || index > EFFORT_ORDER.indexOf(down))) down = candidate;
-  }
-  return up ?? down ?? null;
+function levelOrDrop(level, supportedLevels) {
+  if (!level || level === "auto") return level;
+  const levels = declaredEffortLevels(supportedLevels);
+  if (!levels.length) return level;
+  if (levels.includes(level)) return level;
+  dbg("THINK", `dropping unsupported reasoning_effort "${level}"`);
+  return null;
+}
+
+// LiteLLM semantics: unsupported levels are dropped, never snapped to the
+// nearest supported tier. `auto`/absent resolves to "high" when advertised,
+// otherwise dropped; with no declared set everything passes through.
+export function mapEffortToSupportedLevel(level, supportedLevels) {
+  const levels = declaredEffortLevels(supportedLevels);
+  if (!levels.length) return level && level !== "auto" ? level : "high";
+  if (!level || level === "auto") return levels.includes("high") ? "high" : null;
+  if (level === "minimal") return levels.includes("low") ? "low" : null;
+  return levels.includes(level) ? level : null;
 }
 
 function toGeminiThinkingLevel(cfg, supportedLevels) {
   const raw = (cfg.mode === "auto" ? "high" : (toLevel(cfg) || "high")).toLowerCase();
-  const level = raw === "ultra" ? "max" : raw;
-  if (supportedLevels?.length) {
-    if (supportedLevels.includes(level)) return level;
-    if (level === "max" && supportedLevels.includes("xhigh")) return "xhigh";
-    if ((level === "max" || level === "xhigh") && supportedLevels.includes("high")) return "high";
+  const level = effortToThinkingLevel(raw);
+  if (!level) return null;
+  const declared = declaredEffortLevels(supportedLevels);
+  if (declared.length && !declared.includes(level)) {
+    dbg("THINK", `dropping unsupported Gemini thinking level "${level}"`);
+    return null;
   }
-  return effortToThinkingLevel(level);
+  return level;
 }
 
 function toKimiReasoningEffort(cfg) {
@@ -286,9 +288,8 @@ function geminiBudgetOutputFloor(budget) {
   if (budget === -1) return 32768;
   if (!Number.isFinite(budget)) return 32768;
   if (budget <= 1024) return 8192;
-  if (budget <= 8192) return 16384;
-  if (budget <= 24576) return 32768;
-  return 65535;
+  if (budget <= 2048) return 16384;
+  return 32768;
 }
 
 function geminiLevelOutputFloor(level) {
@@ -368,8 +369,8 @@ function applyFormat(fmt, body, cfg, caps, supportedLevels, display, model = "",
   switch (fmt) {
     case "openai": {
       if (none && canDisable) { body.reasoning_effort = "none"; break; }
-      const level = toLevel(eff);
-      if (level) body.reasoning_effort = normalizeOpenAILevel(level, supportedLevels);
+      const level = levelOrDrop(toLevel(eff), supportedLevels);
+      if (level) body.reasoning_effort = level;
       break;
     }
     case "openai-responses": {
@@ -377,12 +378,12 @@ function applyFormat(fmt, body, cfg, caps, supportedLevels, display, model = "",
       // reasoning_effort is rejected by strict upstreams (Meta: "unknown
       // parameter `reasoning_effort`"). "none" is expressed by omitting reasoning.
       if (none && canDisable) { delete body.reasoning; break; }
-      const level = toLevel(eff);
+      const level = levelOrDrop(toLevel(eff), supportedLevels);
       if (level) {
         const current = body.reasoning && typeof body.reasoning === "object" && !Array.isArray(body.reasoning)
           ? body.reasoning
           : {};
-        body.reasoning = { ...current, effort: normalizeOpenAILevel(level, supportedLevels) };
+        body.reasoning = { ...current, effort: level };
         if (!body.reasoning.summary) body.reasoning.summary = "auto";
       }
       delete body.reasoning_effort;
@@ -399,24 +400,34 @@ function applyFormat(fmt, body, cfg, caps, supportedLevels, display, model = "",
       if (canDisable) body.thinking = { type: "adaptive", ...(display ? { display } : {}) };
       else if (display && level !== "minimal" && /claude/i.test(model)) body.thinking = { type: "adaptive", display };
       else delete body.thinking;
-      // xhigh is model-gated (Opus/Sonnet 4.6 reject it) — clamp when not advertised.
-      // Claude effort has no "minimal" (always-on models clamp "none" to it).
-      body.output_config = { effort: level === "auto" ? "high"
+      // Claude effort has no "minimal" (always-on models clamp "none" to it):
+      // LiteLLM maps minimal -> low and passes the rest verbatim. An xhigh
+      // the model does not advertise drops output_config instead of becoming
+      // "high".
+      const effortLevel = level === "auto" ? "high"
         : level === "minimal" ? "low"
-        : level === "xhigh" && !supportedLevels?.includes("xhigh") ? "high" : level };
+        : level;
+      if (effortLevel === "xhigh" && declaredEffortLevels(supportedLevels).length
+        && !declaredEffortLevels(supportedLevels).includes("xhigh")) {
+        dbg("THINK", `dropping unsupported Claude effort "xhigh" for ${model}`);
+        delete body.output_config;
+      } else if (effortLevel) {
+        body.output_config = { effort: effortLevel };
+      } else {
+        delete body.output_config;
+      }
       break;
     }
     case "claude-budget": {
       if (none && canDisable) { body.thinking = { type: "disabled" }; break; }
       const budget = toBudget(eff, caps.thinkingRange);
-      body.thinking = budget === -1 ? { type: "enabled", ...(display ? { display } : {}) } : { type: "enabled", budget_tokens: budget || 8192, ...(display ? { display } : {}) };
+      if (budget === undefined) { dbg("THINK", `dropping unknown effort for ${model} (claude-budget)`); break; }
+      body.thinking = budget === -1 ? { type: "enabled", ...(display ? { display } : {}) } : { type: "enabled", budget_tokens: budget, ...(display ? { display } : {}) };
       break;
     }
     case "gemini-level": {
       let level = none ? "minimal" : toGeminiThinkingLevel(eff, supportedLevels);
-      // Models without a "minimal" tier (Gemini 4) reject it with 400 — clamp to the lowest supported level.
-      const lowest = supportedLevels?.find((l) => l !== "none");
-      if (supportedLevels?.length && lowest && !supportedLevels.includes(level)) level = lowest;
+      if (!level) { dbg("THINK", `dropping unsupported Gemini effort for ${model}`); break; }
       setGeminiThinking(body, { thinkingLevel: level, includeThoughts: level !== "minimal" });
       ensureGeminiOutputFloor(body, geminiLevelOutputFloor(level), caps);
       break;
@@ -424,7 +435,8 @@ function applyFormat(fmt, body, cfg, caps, supportedLevels, display, model = "",
     case "gemini-budget": {
       if (none && canDisable) { setGeminiThinking(body, { thinkingBudget: 0, includeThoughts: false }); break; }
       const budget = toBudget(eff, caps.thinkingRange);
-      setGeminiThinking(body, { thinkingBudget: budget ?? -1, includeThoughts: true });
+      if (budget === undefined) { dbg("THINK", `dropping unknown effort for ${model} (gemini-budget)`); break; }
+      setGeminiThinking(body, { thinkingBudget: budget, includeThoughts: true });
       ensureGeminiOutputFloor(body, geminiBudgetOutputFloor(budget ?? -1), caps);
       break;
     }
@@ -436,7 +448,8 @@ function applyFormat(fmt, body, cfg, caps, supportedLevels, display, model = "",
       // (see thinkingEffortSupported in capabilities.js). Skip on unsupported models so we
       // don't send a field the API doesn't recognize.
       if (caps.thinkingEffortSupported) {
-        body.reasoning_effort = zaiEffort(toLevel(eff));
+        const zai = zaiEffort(toLevel(eff));
+        if (zai) body.reasoning_effort = zai;
       }
       break;
     }
@@ -446,7 +459,8 @@ function applyFormat(fmt, body, cfg, caps, supportedLevels, display, model = "",
       // `json: unknown field "thinking"`, and the v2 CLI's variant table sends only
       // reasoning_effort for GLM-5.3. Nothing turns thinking off — the model cannot.
       if (none && canDisable) break;
-      body.reasoning_effort = zaiEffort(toLevel(eff));
+      const zai = zaiEffort(toLevel(eff));
+      if (zai) body.reasoning_effort = zai;
       break;
     }
     case "zai-anthropic": {
@@ -479,17 +493,13 @@ function applyFormat(fmt, body, cfg, caps, supportedLevels, display, model = "",
       body.thinking = budgetPassthrough && cfg.mode === "budget" && Number.isFinite(cfg.budget) && cfg.budget > 0
         ? { type: "enabled", budget_tokens: cfg.budget }
         : { type: "enabled" };
-      // DeepSeek's own API collapses low/medium→high and xhigh/max→max, so the wire
-      // stays on {high,max} for it. The declared levels win where they disagree:
-      // zen's free deepseek-v4.1-flash publishes low|high|max and its upstream takes
-      // the level verbatim, so collapsing "low" would make that level unreachable.
-      // Some backends (mimo v2.5-pro/v2.6 on opencode-go, probed live) 400 on "max"
-      // — clamp to high when the declared levels exclude it.
+      // LiteLLM DeepSeek: thinking enabled + reasoning_effort verbatim while
+      // it is in the provider vocabulary (incl. ultra); anything else is
+      // omitted and the upstream default effort applies.
       const level = toLevel(eff);
-      const want = level === "xhigh" || level === "max" ? "max"
-        : (level === "low" || level === "minimal") && supportedLevels?.includes("low") ? "low"
-        : "high";
-      body.reasoning_effort = want === "max" && supportedLevels && !supportedLevels.includes("max") ? "high" : want;
+      if (level && ["minimal", "low", "medium", "high", "xhigh", "max", "ultra"].includes(level)) {
+        body.reasoning_effort = level;
+      }
       break;
     }
     case "kimi": {
@@ -512,7 +522,7 @@ function applyFormat(fmt, body, cfg, caps, supportedLevels, display, model = "",
     case "step": {
       if (none && canDisable) break;
       const level = toLevel(eff);
-      if (level) body.reasoning_effort = level === "xhigh" || level === "max" ? "high" : level;
+      if (level && level !== "auto") body.reasoning_effort = level;
       break;
     }
     case "nous": {

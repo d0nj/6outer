@@ -2,15 +2,6 @@
 
 import { useState, useEffect, useCallback } from "react";
 import PropTypes from "prop-types";
-import {
-  AreaChart,
-  Area,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  ResponsiveContainer,
-} from "recharts";
 import Card from "@/shared/components/Card";
 import { fmtCompactTokens } from "./tokenDisplay";
 
@@ -55,6 +46,21 @@ export default function UsageChart({ period = "7d" }) {
 
   const cfg = VIEW_CONFIG[viewMode];
   const hasData = data.some((d) => (d[cfg.dataKey] || 0) > 0);
+  const values = data.map((d) => d[cfg.dataKey] || 0);
+  const maxValue = Math.max(0, ...values);
+  const leftPad = 52;
+  const rightPad = 8;
+  const topPad = 8;
+  const bottomPad = 22;
+  const plotW = 600 - leftPad - rightPad;
+  const plotH = 220 - topPad - bottomPad;
+  const roundCoord = (n) => Math.round(n * 10) / 10;
+  const pointX = (i) => roundCoord(values.length <= 1 ? leftPad + plotW / 2 : leftPad + (plotW * i) / (values.length - 1));
+  const pointY = (v) => roundCoord(topPad + plotH - (maxValue > 0 ? (v / maxValue) * plotH : 0));
+  const linePath = values.map((v, i) => `${i === 0 ? "M" : "L"}${pointX(i)},${pointY(v)}`).join(" ");
+  const areaPath = values.length ? `${linePath} L${pointX(values.length - 1)},${topPad + plotH} L${pointX(0)},${topPad + plotH} Z` : "";
+  const xStep = Math.max(1, Math.ceil(values.length / 7));
+  const yTicks = [0, maxValue / 2, maxValue];
 
   return (
     <Card className="flex min-w-0 flex-col gap-3 p-3 sm:p-4">
@@ -80,60 +86,64 @@ export default function UsageChart({ period = "7d" }) {
       ) : !hasData ? (
         <div className="h-48 flex items-center justify-center text-text-muted text-sm">No data for this period</div>
       ) : (
-        <ResponsiveContainer width="100%" height={220}>
-          <AreaChart data={data} margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
-            <defs>
-              <linearGradient id="gradTokens" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="5%" stopColor="#6366f1" stopOpacity={0.25} />
-                <stop offset="95%" stopColor="#6366f1" stopOpacity={0} />
-              </linearGradient>
-              <linearGradient id="gradRequests" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="5%" stopColor="#14b8a6" stopOpacity={0.25} />
-                <stop offset="95%" stopColor="#14b8a6" stopOpacity={0} />
-              </linearGradient>
-              <linearGradient id="gradCost" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="5%" stopColor="#f59e0b" stopOpacity={0.25} />
-                <stop offset="95%" stopColor="#f59e0b" stopOpacity={0} />
-              </linearGradient>
-            </defs>
-            <CartesianGrid stroke="var(--color-border)" strokeDasharray="3 3" strokeOpacity={0.6} />
-            <XAxis
-              dataKey="label"
-              tick={{ fontSize: 10, fill: "currentColor", fillOpacity: 0.5 }}
-              tickLine={false}
-              axisLine={false}
-              interval="preserveStartEnd"
+        <svg viewBox="0 0 600 220" width="100%" height={220} role="img" aria-label={cfg.label}>
+          <defs>
+            <linearGradient id="gradTokens" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="5%" stopColor="#6366f1" stopOpacity={0.25} />
+              <stop offset="95%" stopColor="#6366f1" stopOpacity={0} />
+            </linearGradient>
+            <linearGradient id="gradRequests" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="5%" stopColor="#14b8a6" stopOpacity={0.25} />
+              <stop offset="95%" stopColor="#14b8a6" stopOpacity={0} />
+            </linearGradient>
+            <linearGradient id="gradCost" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="5%" stopColor="#f59e0b" stopOpacity={0.25} />
+              <stop offset="95%" stopColor="#f59e0b" stopOpacity={0} />
+            </linearGradient>
+          </defs>
+          {yTicks.map((tick, i) => (
+            <line
+              key={i}
+              x1={leftPad}
+              x2={600 - rightPad}
+              y1={pointY(tick)}
+              y2={pointY(tick)}
+              stroke="var(--color-border)"
+              strokeDasharray="3 3"
+              strokeOpacity={0.6}
             />
-            <YAxis
-              tick={{ fontSize: 10, fill: "currentColor", fillOpacity: 0.5 }}
-              tickLine={false}
-              axisLine={false}
-              tickFormatter={cfg.formatter}
-              width={50}
-            />
-            <Tooltip
-              contentStyle={{
-                backgroundColor: "var(--color-surface)",
-                border: "1px solid var(--color-border)",
-                borderRadius: "12px",
-                boxShadow: "var(--lg-shadow)",
-                fontSize: "12px",
-                color: "var(--color-text-main)",
-              }}
-              formatter={(value) => [cfg.formatter(value), cfg.label]}
-            />
-            <Area
-              type="monotone"
-              dataKey={cfg.dataKey}
-              stroke={cfg.color}
-              strokeWidth={2}
-              fill={`url(#${cfg.gradId})`}
-              dot={false}
-              activeDot={{ r: 4 }}
-              isAnimationActive={false}
-            />
-          </AreaChart>
-        </ResponsiveContainer>
+          ))}
+          {yTicks.map((tick, i) => (
+            <text key={i} x={leftPad - 6} y={pointY(tick)} textAnchor="end" dominantBaseline="middle" fontSize={10} fill="currentColor" fillOpacity={0.5}>
+              {cfg.formatter(tick)}
+            </text>
+          ))}
+          {data.map((d, i) => (i % xStep === 0 || i === data.length - 1) ? (
+            <text
+              key={i}
+              x={pointX(i)}
+              y={220 - 6}
+              textAnchor={i === 0 ? "start" : i === data.length - 1 ? "end" : "middle"}
+              fontSize={10}
+              fill="currentColor"
+              fillOpacity={0.5}
+            >
+              {d.label}
+            </text>
+          ) : null)}
+          {areaPath && <path d={areaPath} fill={`url(#${cfg.gradId})`} stroke="none" />}
+          {linePath && <path d={linePath} fill="none" stroke={cfg.color} strokeWidth={2} />}
+          {values.length > 1 && values.map((v, i) => (
+            <circle key={i} cx={pointX(i)} cy={pointY(v)} r={3} fill={cfg.color}>
+              <title>{`${data[i].label}: ${cfg.formatter(v)} ${cfg.label}`}</title>
+            </circle>
+          ))}
+          {values.length === 1 && (
+            <circle cx={pointX(0)} cy={pointY(values[0])} r={4} fill={cfg.color}>
+              <title>{`${data[0].label}: ${cfg.formatter(values[0])} ${cfg.label}`}</title>
+            </circle>
+          )}
+        </svg>
       )}
     </Card>
   );

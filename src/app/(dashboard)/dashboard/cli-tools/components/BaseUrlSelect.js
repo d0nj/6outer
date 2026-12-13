@@ -13,7 +13,7 @@ const ensureV1 = (url) => {
 
 const normalizeUrl = (url, withV1) => (withV1 ? ensureV1(url) : stripSlash(url));
 
-const buildOptions = ({ requiresExternalUrl, tunnelEnabled, tunnelPublicUrl, tailscaleEnabled, tailscaleUrl, cloudEnabled, cloudUrl, savedPresets, withV1 }) => {
+const buildOptions = ({ requiresExternalUrl, tunnelEnabled, tunnelPublicUrl, tailscaleEnabled, tailscaleUrl, savedPresets, withV1 }) => {
   const opts = [];
   const wrap = (url) => normalizeUrl(url, withV1);
   if (!requiresExternalUrl) {
@@ -27,10 +27,6 @@ const buildOptions = ({ requiresExternalUrl, tunnelEnabled, tunnelPublicUrl, tai
   if (tailscaleEnabled && tailscaleUrl) {
     const u = wrap(tailscaleUrl);
     opts.push({ value: "tailscale", label: u, url: u });
-  }
-  if (cloudEnabled && cloudUrl) {
-    const u = wrap(cloudUrl);
-    opts.push({ value: "cloud", label: u, url: u });
   }
   savedPresets.forEach((preset) => {
     opts.push({ value: `saved:${preset.name}`, label: preset.baseUrl, url: preset.baseUrl, saved: true, name: preset.name });
@@ -46,8 +42,6 @@ export default function BaseUrlSelect({
   tunnelPublicUrl = "",
   tailscaleEnabled = false,
   tailscaleUrl = "",
-  cloudEnabled = false,
-  cloudUrl = "",
   withV1 = true,
   currentUrl = "",
 }) {
@@ -67,8 +61,8 @@ export default function BaseUrlSelect({
   }, [pickerOpen]);
 
   const options = useMemo(
-    () => buildOptions({ requiresExternalUrl, tunnelEnabled, tunnelPublicUrl, tailscaleEnabled, tailscaleUrl, cloudEnabled, cloudUrl, savedPresets, withV1 }),
-    [requiresExternalUrl, tunnelEnabled, tunnelPublicUrl, tailscaleEnabled, tailscaleUrl, cloudEnabled, cloudUrl, savedPresets, withV1]
+    () => buildOptions({ requiresExternalUrl, tunnelEnabled, tunnelPublicUrl, tailscaleEnabled, tailscaleUrl, savedPresets, withV1 }),
+    [requiresExternalUrl, tunnelEnabled, tunnelPublicUrl, tailscaleEnabled, tailscaleUrl, savedPresets, withV1]
   );
 
   // Adopt the configured URL only when it changes; never overwrite a manual choice.

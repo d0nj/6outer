@@ -1,7 +1,7 @@
 // MiniMax Code (mcode) OAuth device flow — shared factory for the two site
 // providers (minimax-code = China, minimax-code-global = international).
 //
-// The flow is MiniMax Code's own sign-in (client mcode-public, PKCE S256),
+// The flow is MiniMax Code's own sign-in (PKCE S256),
 // but with our own tokens: ~/.minimax is never read or written, so a sign-in
 // here does not sign the CLI out and accounts can coexist. Wire shape per
 // @magpie-community/opencode-minimax-auth 0.1.1 (docs/minimax-code-proxy-plan.md):
@@ -21,6 +21,8 @@
 // The framework contract (src/lib/oauth/providers/index.js pollForToken) wants
 // {ok, data} with data.access_token on success and data.error =
 // authorization_pending|slow_down while waiting.
+
+import { PROVIDER_OAUTH } from "open-sse/providers/index.js";
 
 const DEVICE_GRANT = "urn:ietf:params:oauth:grant-type:device_code";
 const SIGN_IN_MS = 10 * 60 * 1000;
@@ -62,6 +64,10 @@ function normalizeInterval(body, pollByUser) {
 }
 
 export function createMinimaxCodeProvider(site) {
+  const oauth =
+    typeof site === "string"
+      ? PROVIDER_OAUTH[site]
+      : Object.values(PROVIDER_OAUTH).find((entry) => entry?.deviceUrl?.startsWith(site?.account));
   const pick = (b) => ({
     userCode: str(b, "user_code"),
     deviceCode: str(b, "device_code"),
@@ -69,13 +75,7 @@ export function createMinimaxCodeProvider(site) {
   });
 
   return {
-    config: {
-      clientId: "mcode-public",
-      scope: "agent.default",
-      audience: "agent-backend",
-      deviceUrl: `${site.account}/oauth2/device/code`,
-      tokenUrl: `${site.account}/oauth2/token`,
-    },
+    config: { ...oauth },
     flowType: "device_code",
 
     async requestDeviceCode(config, codeChallenge) {
@@ -141,9 +141,3 @@ export function createMinimaxCodeProvider(site) {
   };
 }
 
-// Site table shared with the registry docs — the llm/agent hosts live in the
-// registry transport; only the OAuth hosts matter here.
-export const MINIMAX_CODE_SITES = {
-  cn: { account: "https://account.minimax.cn" },
-  global: { account: "https://account.minimax.io" },
-};

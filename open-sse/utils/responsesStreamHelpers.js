@@ -1,6 +1,6 @@
 // Helpers for OpenAI Responses API streaming termination + event framing
 import { FORMATS } from "../translator/formats.js";
-import { formatSSE } from "./streamHelpers.js";
+import { formatSSE } from "./stream.js";
 
 // Responses API events that signal the stream has reached a terminal state
 const OPENAI_RESPONSES_TERMINAL_EVENTS = new Set([

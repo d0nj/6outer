@@ -4,7 +4,7 @@ import { FORMATS } from "../../open-sse/translator/formats.js";
 import { translateRequest } from "../../open-sse/translator/index.js";
 import { claudeToOpenAIRequest } from "../../open-sse/translator/request/claude-to-openai.js";
 import { filterToOpenAIFormat } from "../../open-sse/translator/formats/openai.js";
-import { parseSSELine } from "../../open-sse/utils/streamHelpers.js";
+import { parseSSELine } from "../../open-sse/utils/stream.js";
 
 describe("request normalization", () => {
   it("claudeToOpenAIRequest flattens text-only content arrays into string", () => {

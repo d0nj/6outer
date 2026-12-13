@@ -38,13 +38,13 @@ describe("thinking intent on OpenAI tool-result turns", () => {
 
   it("maps a budget to effort on permanently adaptive models", () => {
     const out = translate("claude-opus-5-5", toolTurn({ thinking: { type: "enabled", budget_tokens: 10000 } }));
-    expect(out.output_config).toEqual({ effort: "medium" });
+    expect(out.output_config).toEqual({ effort: "xhigh" });
     expect(out.thinking).toBeUndefined();
   });
 
   it("keeps reasoning_effort working without a thinking object", () => {
     const out = translate("claude-haiku-4.5", toolTurn({ reasoning_effort: "high" }));
-    expect(out.thinking).toEqual({ type: "enabled", budget_tokens: 24576, display: "summarized" });
+    expect(out.thinking).toEqual({ type: "enabled", budget_tokens: 4096, display: "summarized" });
   });
 
   it("does not invent thinking intent for an ordinary tool result", () => {

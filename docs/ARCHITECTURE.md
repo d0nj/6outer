@@ -1,558 +1,277 @@
 # 9Router Architecture
 
-_Last updated: 2026-02-06_
+_Last updated: 2026-12-13_
 
-## Executive Summary
+## Executive summary
 
-9Router is a local AI routing gateway and dashboard built on Next.js.
-It provides a single OpenAI-compatible endpoint (`/v1/*`) and routes traffic across multiple upstream providers with translation, fallback, token refresh, and usage tracking.
+9Router is a local AI routing gateway and dashboard built on Next.js. It exposes one
+OpenAI-compatible API surface (public `/v1/*`, rewritten to
+`/api/v1/*` by `next.config.mjs`) plus a browser dashboard (UI under
+`src/app/(dashboard)/dashboard/`, management APIs under `src/app/api/*`).
 
-Core capabilities:
+- One client request in the client's own format, routed to any upstream provider and
+  streamed back in the client's format.
+- Format translation through an OpenAI pivot, with direct translators for fragile exact
+  format pairs.
+- Model-combo fallback and per-provider multi-account fallback.
+- OAuth and API-key provider connections, token refresh at dispatch time.
+- Live model catalog: `/v1/models` merges the provider registry, stored connections,
+  aliases, combos, and per-provider live resolvers.
+- Local SQLite persistence for all state, usage history, and request logs.
 
-- OpenAI-compatible API surface for CLI/tools
-- Request/response translation across provider formats
-- Model combo fallback (multi-model sequence)
-- Account-level fallback (multi-account per provider)
-- OAuth + API-key provider connection management
-- Local persistence for providers, keys, aliases, combos, settings, pricing
-- Usage/cost tracking and request logging
-- Optional cloud sync for multi-device/state sync
+Runtime shape: Next.js app routes (`src/app/api/*`) are the HTTP entry point;
+`src/sse/*` is the app-side host layer; `open-sse/*` is the provider-agnostic
+engine (chat core, translator, executors, provider registry). The same engine is also
+used standalone.
 
-Primary runtime model:
-
-- Next.js app routes under `src/app/api/*` implement both dashboard APIs and compatibility APIs
-- A shared SSE/routing core in `src/sse/*` + `open-sse/*` handles provider execution, translation, streaming, fallback, and usage
-
-## Scope and Boundaries
-
-### In Scope
-
-- Local gateway runtime
-- Dashboard management APIs
-- Provider authentication and token refresh
-- Request translation and SSE streaming
-- Local state + usage persistence
-- Optional cloud sync orchestration
-
-### Out of Scope
-
-- Cloud service implementation behind `NEXT_PUBLIC_CLOUD_URL`
-- Provider SLA/control plane outside local process
-- External CLI binaries themselves (Claude CLI, Codex CLI, etc.)
-
-## High-Level System Context
+## System context
 
 ```mermaid
 flowchart LR
-    subgraph Clients[Developer Clients]
-        C1[Claude Code]
-        C2[Codex CLI]
-        C3[OpenClaw / Droid / Cline / Continue / Roo]
-        C4[Custom OpenAI-compatible clients]
-        BROWSER[Browser Dashboard]
-    end
-
-    subgraph Router[9Router Local Process]
-        API[V1 Compatibility API\n/v1/*]
-        DASH[Dashboard + Management API\n/api/*]
-        CORE[SSE + Translation Core\nopen-sse + src/sse]
-        DB[(db.json)]
-        UDB[(usage.json + log.txt)]
-    end
-
-    subgraph Upstreams[Upstream Providers]
-        P1[OAuth Providers\nClaude/Codex/Gemini/Qwen/iFlow/GitHub/Kiro/Cursor/Antigravity]
-        P2[API Key Providers\nOpenAI/Anthropic/OpenRouter/GLM/Kimi/MiniMax]
-        P3[Compatible Nodes\nOpenAI-compatible / Anthropic-compatible]
-    end
-
-    subgraph Cloud[Optional Cloud Sync]
-        CLOUD[Cloud Sync Endpoint\nNEXT_PUBLIC_CLOUD_URL]
-    end
-
-    C1 --> API
-    C2 --> API
-    C3 --> API
-    C4 --> API
-    BROWSER --> DASH
-
-    API --> CORE
-    DASH --> DB
+    CLI["CLI tools and SDKs"] --> API["Compatibility API /v1/*"]
+    DASH["Browser dashboard"] --> MGMT["Management API /api/*"]
+    API --> HOST["Host handlers src/sse"]
+    HOST --> CORE["Engine open-sse"]
+    MGMT --> DB[("SQLite data file")]
+    HOST --> DB
     CORE --> DB
-    CORE --> UDB
-
-    CORE --> P1
-    CORE --> P2
-    CORE --> P3
-
-    DASH --> CLOUD
+    CORE --> UP["Upstream provider APIs"]
 ```
 
-## Core Runtime Components
+Compatibility routes live under `src/app/api/v1/*` (chat completions, messages,
+responses, models, embeddings, images, audio, video, search, web fetch,
+systemone) and `src/app/api/v1beta/*` (Gemini-style models). Management domains under
+`src/app/api/*` include auth, settings, providers, provider-nodes,
+oauth, keys, combos, pricing, usage, tunnel, proxy-pools, mcp, and cli-tools.
 
-## 1) API and Routing Layer (Next.js App Routes)
-
-Main directories:
-
-- `src/app/api/v1/*` and `src/app/api/v1beta/*` for compatibility APIs
-- `src/app/api/*` for management/configuration APIs
-- Next rewrites in `next.config.mjs` map `/v1/*` to `/api/v1/*`
-
-Important compatibility routes:
-
-- `src/app/api/v1/chat/completions/route.js`
-- `src/app/api/v1/messages/route.js`
-- `src/app/api/v1/responses/route.js`
-- `src/app/api/v1/models/route.js`
-- `src/app/api/v1/messages/count_tokens/route.js`
-- `src/app/api/v1beta/models/route.js`
-- `src/app/api/v1beta/models/[...path]/route.js`
-
-Management domains:
-
-- Auth/settings: `src/app/api/auth/*`, `src/app/api/settings/*`
-- Providers/connections: `src/app/api/providers*`
-- Provider nodes: `src/app/api/provider-nodes*`
-- OAuth: `src/app/api/oauth/*`
-- Keys/aliases/combos/pricing: `src/app/api/keys*`, `src/app/api/models/alias`, `src/app/api/combos*`, `src/app/api/pricing`
-- Usage: `src/app/api/usage/*`
-- Sync/cloud: `src/app/api/sync/*`, `src/app/api/cloud/*`
-- CLI tooling helpers: `src/app/api/cli-tools/*`
-
-## 2) SSE + Translation Core
-
-Main flow modules:
-
-- Entry: `src/sse/handlers/chat.js`
-- Core orchestration: `open-sse/handlers/chatCore.js`
-- Provider execution adapters: `open-sse/executors/*`
-- Format detection/provider config: `open-sse/services/provider.js`
-- Model parse/resolve: `src/sse/services/model.js`, `open-sse/services/model.js`
-- Account fallback logic: `open-sse/services/accountFallback.js`
-- Translation registry: `open-sse/translator/index.js`
-- Stream transformations: `open-sse/utils/stream.js`, `open-sse/utils/streamHandler.js`
-- Usage extraction/normalization: `open-sse/utils/usageTracking.js`
-
-## 3) Persistence Layer
-
-Primary state DB:
-
-- `src/lib/localDb.js`
-- file: `${DATA_DIR}/db.json` (or `~/.9router/db.json` when `DATA_DIR` is unset)
-- entities: providerConnections, providerNodes, modelAliases, combos, apiKeys, settings, pricing
-
-Usage DB:
-
-- `src/lib/usageDb.js`
-- files: `~/.9router/usage.json`, `~/.9router/log.txt`
-- note: currently independent from `DATA_DIR`
-
-## 4) Auth + Security Surfaces
-
-- Dashboard cookie auth: `src/proxy.js`, `src/app/api/auth/login/route.js`
-- API key generation/verification: `src/shared/utils/apiKey.js`
-- Provider secrets persisted in `providerConnections` entries
-- Optional proxy support for upstream calls via env proxy variables (`open-sse/utils/proxyFetch.js`)
-
-## 5) Cloud Sync
-
-- Scheduler init: `src/lib/initCloudSync.js`, `src/shared/services/initializeCloudSync.js`
-- Periodic task: `src/shared/services/cloudSyncScheduler.js`
-- Control route: `src/app/api/sync/cloud/route.js`
-
-## Request Lifecycle (`/v1/chat/completions`)
+## Request lifecycle
 
 ```mermaid
 sequenceDiagram
-    autonumber
-    participant Client as CLI/SDK Client
-    participant Route as /api/v1/chat/completions
-    participant Chat as src/sse/handlers/chat
-    participant Core as open-sse/handlers/chatCore
-    participant Model as Model Resolver
-    participant Auth as Credential Selector
-    participant Exec as Provider Executor
-    participant Prov as Upstream Provider
-    participant Stream as Stream Translator
-    participant Usage as usageDb
-
+    participant Client
+    participant Route as /api/v1 route
+    participant Host as src/sse host handler
+    participant Core as open-sse chatCore
+    participant Exec as Executor
+    participant Up as Upstream
     Client->>Route: POST /v1/chat/completions
-    Route->>Chat: handleChat(request)
-    Chat->>Model: parse/resolve model or combo
-
-    alt Combo model
-        Chat->>Chat: iterate combo models (handleComboChat)
-    end
-
-    Chat->>Auth: getProviderCredentials(provider)
-    Auth-->>Chat: active account + tokens/api key
-
-    Chat->>Core: handleChatCore(body, modelInfo, credentials)
-    Core->>Core: detect source format
-    Core->>Core: translate request to target format
-    Core->>Exec: execute(provider, transformedBody)
-    Exec->>Prov: upstream API call
-    Prov-->>Exec: SSE/JSON response
-    Exec-->>Core: response + metadata
-
-    alt 401/403
-        Core->>Exec: refreshCredentials()
-        Exec-->>Core: updated tokens
-        Core->>Exec: retry request
-    end
-
-    Core->>Stream: translate/normalize stream to client format
-    Stream-->>Client: SSE chunks / JSON response
-
-    Stream->>Usage: extract usage + persist history/log
+    Route->>Host: handleChat
+    Host->>Host: API key, key access, combo expansion
+    Host->>Host: select account credentials
+    Host->>Core: handleChatCore
+    Core->>Core: detect format, translate request
+    Core->>Exec: execute
+    Exec->>Up: upstream call
+    Up-->>Exec: stream or JSON
+    Exec-->>Core: response
+    Core-->>Client: translated stream
+    Core->>Core: record usage and request detail
 ```
 
-## Combo + Account Fallback Flow
-
-```mermaid
-flowchart TD
-    A[Incoming model string] --> B{Is combo name?}
-    B -- Yes --> C[Load combo models sequence]
-    B -- No --> D[Single model path]
-
-    C --> E[Try model N]
-    E --> F[Resolve provider/model]
-    D --> F
-
-    F --> G[Select account credentials]
-    G --> H{Credentials available?}
-    H -- No --> I[Return provider unavailable]
-    H -- Yes --> J[Execute request]
-
-    J --> K{Success?}
-    K -- Yes --> L[Return response]
-    K -- No --> M{Fallback-eligible error?}
-
-    M -- No --> N[Return error]
-    M -- Yes --> O[Mark account unavailable cooldown]
-    O --> P{Another account for provider?}
-    P -- Yes --> G
-    P -- No --> Q{In combo with next model?}
-    Q -- Yes --> E
-    Q -- No --> R[Return all unavailable]
-```
-
-Fallback decisions are driven by `open-sse/services/accountFallback.js` using status codes and error-message heuristics.
-
-## OAuth Onboarding and Token Refresh Lifecycle
-
-```mermaid
-sequenceDiagram
-    autonumber
-    participant UI as Dashboard UI
-    participant OAuth as /api/oauth/[provider]/[action]
-    participant ProvAuth as Provider Auth Server
-    participant DB as localDb
-    participant Test as /api/providers/[id]/test
-    participant Exec as Provider Executor
-
-    UI->>OAuth: GET authorize or device-code
-    OAuth->>ProvAuth: create auth/device flow
-    ProvAuth-->>OAuth: auth URL or device code payload
-    OAuth-->>UI: flow data
-
-    UI->>OAuth: POST exchange or poll
-    OAuth->>ProvAuth: token exchange/poll
-    ProvAuth-->>OAuth: access/refresh tokens
-    OAuth->>DB: createProviderConnection(oauth data)
-    OAuth-->>UI: success + connection id
-
-    UI->>Test: POST /api/providers/[id]/test
-    Test->>Exec: validate credentials / optional refresh
-    Exec-->>Test: valid or refreshed token info
-    Test->>DB: update status/tokens/errors
-    Test-->>UI: validation result
-```
-
-Refresh during live traffic is executed inside `open-sse/handlers/chatCore.js` via executor `refreshCredentials()`.
-
-## Cloud Sync Lifecycle (Enable / Sync / Disable)
-
-```mermaid
-sequenceDiagram
-    autonumber
-    participant UI as Endpoint Page UI
-    participant Sync as /api/sync/cloud
-    participant DB as localDb
-    participant Cloud as External Cloud Sync
-    participant Claude as ~/.claude/settings.json
-
-    UI->>Sync: POST action=enable
-    Sync->>DB: set cloudEnabled=true
-    Sync->>DB: ensure API key exists
-    Sync->>Cloud: POST /sync/{machineId} (providers/aliases/combos/keys)
-    Cloud-->>Sync: sync result
-    Sync->>Cloud: GET /{machineId}/v1/verify
-    Sync-->>UI: enabled + verification status
-
-    UI->>Sync: POST action=sync
-    Sync->>Cloud: POST /sync/{machineId}
-    Cloud-->>Sync: remote data
-    Sync->>DB: update newer local tokens/status
-    Sync-->>UI: synced
-
-    UI->>Sync: POST action=disable
-    Sync->>DB: set cloudEnabled=false
-    Sync->>Cloud: DELETE /sync/{machineId}
-    Sync->>Claude: switch ANTHROPIC_BASE_URL back to local (if needed)
-    Sync-->>UI: disabled
-```
-
-Periodic sync is triggered by `CloudSyncScheduler` when cloud is enabled.
-
-## Data Model and Storage Map
-
-```mermaid
-erDiagram
-    SETTINGS ||--o{ PROVIDER_CONNECTION : controls
-    PROVIDER_NODE ||--o{ PROVIDER_CONNECTION : backs_compatible_provider
-    PROVIDER_CONNECTION ||--o{ USAGE_ENTRY : emits_usage
-
-    SETTINGS {
-      boolean cloudEnabled
-      number stickyRoundRobinLimit
-      boolean requireLogin
-      string password_hash
-    }
-
-    PROVIDER_CONNECTION {
-      string id
-      string provider
-      string authType
-      string name
-      number priority
-      boolean isActive
-      string apiKey
-      string accessToken
-      string refreshToken
-      string expiresAt
-      string testStatus
-      string lastError
-      string rateLimitedUntil
-      json providerSpecificData
-    }
-
-    PROVIDER_NODE {
-      string id
-      string type
-      string name
-      string prefix
-      string apiType
-      string baseUrl
-    }
-
-    MODEL_ALIAS {
-      string alias
-      string targetModel
-    }
-
-    COMBO {
-      string id
-      string name
-      string[] models
-    }
-
-    API_KEY {
-      string id
-      string name
-      string key
-      string machineId
-      boolean isActive
-    }
-
-    USAGE_ENTRY {
-      string provider
-      string model
-      number prompt_tokens
-      number completion_tokens
-      string connectionId
-      string timestamp
-    }
-```
-
-Physical storage files:
-
-- main state: `${DATA_DIR}/db.json` (or `~/.9router/db.json`)
-- usage stats: `~/.9router/usage.json`
-- request log lines: `~/.9router/log.txt`
-- optional translator/request debug sessions: `<repo>/logs/...`
-
-## Deployment Topology
-
-```mermaid
-flowchart LR
-    subgraph LocalHost[Developer Host]
-        CLI[CLI Tools]
-        Browser[Dashboard Browser]
-    end
-
-    subgraph ContainerOrProcess[9Router Runtime]
-        Next[Next.js Server\nPORT=20128]
-        Core[SSE Core + Executors]
-        MainDB[(db.json)]
-        UsageDB[(usage.json/log.txt)]
-    end
-
-    subgraph External[External Services]
-        Providers[AI Providers]
-        SyncCloud[Cloud Sync Service]
-    end
-
-    CLI --> Next
-    Browser --> Next
-    Next --> Core
-    Next --> MainDB
-    Core --> MainDB
-    Core --> UsageDB
-    Core --> Providers
-    Next --> SyncCloud
-```
-
-## Module Mapping (Decision-Critical)
-
-### Route and API Modules
-
-- `src/app/api/v1/*`, `src/app/api/v1beta/*`: compatibility APIs
-- `src/app/api/providers*`: provider CRUD, validation, testing
-- `src/app/api/provider-nodes*`: custom compatible node management
-- `src/app/api/oauth/*`: OAuth/device-code flows
-- `src/app/api/keys*`: local API key lifecycle
-- `src/app/api/models/alias`: alias management
-- `src/app/api/combos*`: fallback combo management
-- `src/app/api/pricing`: pricing overrides for cost calculation
-- `src/app/api/usage/*`: usage and logs APIs
-- `src/app/api/sync/*` + `src/app/api/cloud/*`: cloud sync and cloud-facing helpers
-- `src/app/api/cli-tools/*`: local CLI config writers/checkers
-
-### Routing and Execution Core
-
-- `src/sse/handlers/chat.js`: request parse, combo handling, account selection loop
-- `open-sse/handlers/chatCore.js`: translation, executor dispatch, retry/refresh handling, stream setup
-- `open-sse/executors/*`: provider-specific network and format behavior
-
-### Translation Registry and Format Converters
-
-- `open-sse/translator/index.js`: translator registry and orchestration
-- Request translators: `open-sse/translator/request/*`
-- Response translators: `open-sse/translator/response/*`
-- Format constants: `open-sse/translator/formats.js`
-
-### Persistence
-
-- `src/lib/localDb.js`: persistent config/state
-- `src/lib/usageDb.js`: usage history and rolling request logs
-
-## Provider Executor Coverage
-
-Specialized executors:
-
-- `antigravity`
-- `gemini-cli`
-- `github`
-- `kiro`
-- `codex`
-- `cursor`
-
-Default executor path:
-
-- all other providers (including compatible node providers) use `open-sse/executors/default.js`
-
-## Format Translation Coverage
-
-Detected source formats include:
-
-- `openai`
-- `openai-responses`
-- `claude`
-- `gemini`
-
-Target formats include:
-
-- OpenAI chat/Responses
-- Claude
-- Gemini/Gemini-CLI/Antigravity envelope
-- Kiro
-- Cursor
-
-Translations are selected dynamically based on source payload shape and provider target format.
-
-## Failure Modes and Resilience
-
-## 1) Account/Provider Availability
-
-- provider account cooldown on transient/rate/auth errors
-- account fallback before failing request
-- combo model fallback when current model/provider path is exhausted
-
-## 2) Token Expiry
-
-- pre-check and refresh with retry for refreshable providers
-- 401/403 retry after refresh attempt in core path
-
-## 3) Stream Safety
-
-- disconnect-aware stream controller
-- translation stream with end-of-stream flush and `[DONE]` handling
-- usage estimation fallback when provider usage metadata is missing
-
-## 4) Cloud Sync Degradation
-
-- sync errors are surfaced but local runtime continues
-- scheduler has retry-capable logic, but periodic execution currently calls single-attempt sync by default
-
-## 5) Data Integrity
-
-- DB shape migration/repair for missing keys
-- corrupt JSON reset safeguards for localDb and usageDb
-
-## Observability and Operational Signals
-
-Runtime visibility sources:
-
-- console logs from `src/sse/utils/logger.js`
-- per-request usage aggregates in `usage.json`
-- textual request status log in `log.txt`
-- optional deep request/translation logs under `logs/` when `ENABLE_REQUEST_LOGS=true`
-- dashboard usage endpoints (`/api/usage/*`) for UI consumption
-
-## Security-Sensitive Boundaries
-
-- JWT secret (`JWT_SECRET`) secures dashboard session cookie verification/signing
-- Initial password fallback (`INITIAL_PASSWORD`, default `123456`) must be overridden in real deployments
-- API key HMAC secret (`API_KEY_SECRET`) secures generated local API key format
-- Provider secrets (API keys/tokens) are persisted in local DB and should be protected at filesystem level
-- Cloud sync endpoints rely on API key auth + machine id semantics
-
-## Environment and Runtime Matrix
-
-Environment variables actively used by code:
-
-- App/auth: `JWT_SECRET`, `INITIAL_PASSWORD`
-- Storage: `DATA_DIR`
-- Security hashing: `API_KEY_SECRET`, `MACHINE_ID_SALT`
-- Logging: `ENABLE_REQUEST_LOGS`
-- Sync/cloud URLing: `NEXT_PUBLIC_BASE_URL`, `NEXT_PUBLIC_CLOUD_URL`
-- Outbound proxy: `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY` and lowercase variants
-- Platform/runtime helpers (not app-specific config): `APPDATA`, `NODE_ENV`, `PORT`, `HOSTNAME`
-
-## Known Architectural Notes
-
-1. `usageDb` currently stores under `~/.9router` and does not follow `DATA_DIR`.
-2. `/api/v1/route.js` returns a static model list and is not the main models source used by `/v1/models`.
-3. Request logger writes full headers/body when enabled; treat log directory as sensitive.
-4. Cloud behavior depends on correct `NEXT_PUBLIC_BASE_URL` and cloud endpoint reachability.
-5. The OpenCode free-tier fingerprint in `open-sse/utils/opencodeFingerprint.js` rewrites `tools` before the upstream call: a caller tool that already uses a fingerprint name (`read`/`shell`) adopts OpenCode's definition when its parameters can carry them, otherwise it is aliased and restored on the response side. The definitions are a frozen capture of the OpenCode CLI, so `shell`'s description embeds the capture platform (`Linux`/`bash`) and is rewritten for clients on any other platform.
-
-## Operational Verification Checklist
-
-- Build from source: `cd /root/dev/9router && npm run build`
-- Build Docker image: `cd /root/dev/9router && docker build -t 9router .`
-- Start service and verify:
-- `GET /api/settings`
-- `GET /api/v1/models`
-- CLI target base URL should be `http://<host>:20128/v1` when `PORT=20128`
+1. **Route.** `/v1/*` rewrites to `/api/v1/*` (`next.config.mjs`); the chat route
+   delegates to `handleChat` in `src/sse/handlers/chat.js`.
+2. **Host handler.** `chat.js` parses the body, enforces the local API key when
+   `requireApiKey` is set, applies per-key access control, answers bypass/warmup
+   patterns, expands combos, then for a single model picks provider credentials,
+   pre-refreshes the token, and calls the engine. Non-chat modalities have their own
+   host handlers in `src/sse/handlers/` (embeddings, image/video generation, speech,
+   transcription, search, web fetch, systemone).
+3. **Engine core.** `handleChatCore` in `open-sse/handlers/chatCore.js` detects the
+   source format (endpoint override first, then body shape), picks target format and
+   transport, optionally passes the body through for native passthrough pairs,
+   translates, applies final-body token savers (RTK compression, optional Headroom
+   proxy, Caveman/Ponytail/custom-prompt injection, optional pxpipe), and dispatches to
+   an executor. Cursor is special: RTK runs pre-translate because its translator
+   rewrites tool-result shapes.
+4. **Translator pivot.** `open-sse/translator/index.js` converts source → OpenAI →
+   target, or uses a registered direct `source:target` translator when one exists.
+   Translators self-register on import; every translator module must be imported by the
+   registry entry.
+5. **Executor.** `getExecutor(provider)` in `open-sse/executors/index.js` returns a
+   specialized executor or `DefaultExecutor` for OpenAI-compatible upstreams. Executors
+   own the upstream call, headers, and binary/protobuf framing that cannot round-trip
+   through the translator.
+6. **Response.** Streaming, non-streaming, and forced SSE-to-JSON replies are handled in
+   `open-sse/handlers/chatCore/`; chunks are translated back by the same registry, usage
+   is extracted during the stream, and the request detail is persisted.
+
+Known formats (`open-sse/translator/formats.js`): openai, openai-responses, claude,
+gemini, gemini-cli, vertex, antigravity, kiro, cursor, ollama, commandcode.
+
+## Combo and account fallback
+
+Two nested loops, both fail over before the request fails:
+
+- **Account fallback (per provider).** The host keeps an excluded-account set and
+  re-selects credentials until one succeeds. On failure, `markAccountUnavailable` (host
+  auth service) applies the rules in `open-sse/services/accountFallback.js`: text/status
+  rules decide whether the credential is at fault (`shouldFallback`) vs the request
+  itself (`requestScoped`), and set the cooldown (exponential backoff for quota errors).
+  Exhausted accounts return a 503-style unavailable response with the last error and
+  retry hint.
+- **Combo fallback (per model combo).** A combo name expands to an ordered model list
+  handled by `open-sse/services/combo.js` (`handleComboChat`, plus a `fusion` strategy
+  that fans out to a judge). Each member runs the full single-model path, account loop
+  included; a combo-eligible failure rotates to the next member. Empty-stream peeking
+  (`open-sse/services/emptyFailover.js`) can abandon a member whose 2xx stream carries
+  no content. Strategy/stickiness come from settings (`comboStrategy`, per-combo
+  `comboStrategies`, sticky round-robin limit).
+
+The shared skeleton for non-chat hosted handlers is `src/sse/handlers/runHosted.js`
+(`enforceApiKey`, `expandCombo`, `runCredentialLoop`), used by the embeddings, speech,
+and transcription handlers; the chat handler keeps its own loop (combo fusion, capacity
+adapters, quota-specific handling).
+
+## OAuth and token refresh
+
+Provider OAuth configuration is single-sourced from the registry.
+`open-sse/providers/index.js` builds `PROVIDER_OAUTH` from the `oauth` block of each
+`open-sse/providers/registry/{id}.js` entry (36 registry files declare one) and injects
+`clientId`, `clientSecret`, `tokenUrl`, `startPlan` into each transport as
+`OAUTH_INJECT_FIELDS`. Dashboard consumers spread these entries in
+`src/lib/oauth/constants/oauth.js`; executors read the injected transport fields. Change
+OAuth settings in the registry file, not in consumer code.
+
+Flow, briefly: the dashboard starts a provider flow through
+`src/app/api/oauth/[provider]/[action]/route.js` (plus provider-specific
+import/auto-import routes under `src/app/api/oauth/`), the user completes authorization
+or device sign-in, and tokens are stored as a provider connection. Refresh happens in
+three places: a pre-dispatch check in the host handler, a 401/403 retry inside
+`chatCore` (see Failure modes), and a background scheduler in
+`src/sse/services/backgroundTokenRefresh.js`.
+
+## Persistence
+
+All state lives in one SQLite database through the layer in `src/lib/db/`.
+
+- **File.** `DATA_DIR/db/data.sqlite` (`src/lib/db/paths.js`). `DATA_DIR` resolves from
+  the environment, else the platform default in `src/lib/dataDir.js` (Windows
+  `%APPDATA%/9router`, otherwise `~/.9router`). Docker sets `DATA_DIR=/app/data`.
+- **Drivers.** `src/lib/db/driver.js` picks the first working adapter: Bun uses
+  `bun:sqlite` then the pure-JS fallback; Node uses `better-sqlite3` (optional native
+  dep), then built-in `node:sqlite` (≥22.5; `better-sqlite3` skipped on Node ≥24), then
+  `sql.js`. Adapters live in `src/lib/db/adapters/`.
+- **Schema.** `src/lib/db/schema.js` (`SCHEMA_VERSION` 2) declares `_meta`, `settings`,
+  `providerConnections`, `providerNodes`, `proxyPools`, `apiKeys`, `combos`, `kv`,
+  `usageHistory`, `usageDaily`, `requestDetails`. Several tables keep the flexible
+  payload in a JSON `data` TEXT column next to indexed lookup columns; aliases, custom
+  models, MITM aliases, pricing, and disabled models are scoped rows in `kv`. Per-entity
+  logic lives in `src/lib/db/repos/` behind the barrel in `src/lib/db/index.js`;
+  `src/lib/localDb.js` and `src/lib/usageDb.js` are compat shims re-exporting it.
+- **Settings precedence: DB > env > default.** Settings are one JSON row; missing keys
+  fill from `DEFAULT_SETTINGS` in `src/lib/db/repos/settingsRepo.js`. URL settings
+  resolve via `resolveSettingUrl` in `open-sse/config/runtimeConfig.js`: non-empty DB
+  value wins, then the env var, then the built-in default. Applies to `headroomUrl`
+  (`HEADROOM_URL`, default `http://localhost:8787`) and `mitmRouterBaseUrl`
+  (`MITM_ROUTER_BASE`, default `http://localhost:20128`).
+- **Migrations and backup.** Boot runs versioned migrations (`src/lib/db/migrations/`,
+  currently `001-initial`), then an additive sync adding any missing
+  tables/columns/indexes from the schema. A one-time import loads legacy JSON state from
+  `DATA_DIR` into a fresh DB, aborting cleanly (legacy files kept) on row-count
+  mismatch. Before a schema-version change a lightweight backup goes to
+  `DATA_DIR/db/backups/` (`src/lib/db/backup.js`): newest 3 kept, `requestDetails`
+  excluded, restore is manual. Full export/import: `exportDb`/`importDb` in the DB
+  barrel.
+
+## Module map
+
+| Area | Path | Role |
+|---|---|---|
+| HTTP entry | `src/app/api/v1/*`, `src/app/api/v1beta/*` | OpenAI-compatible and Gemini-style public APIs |
+| Management | `src/app/api/*` | Dashboard APIs: auth, settings, providers, keys, combos, usage |
+| Host layer | `src/sse/handlers/`, `src/sse/services/` | Per-modality handlers, credential/auth services, combo entry |
+| Chat skeleton | `src/sse/handlers/runHosted.js` | Shared API-key/combo/credential loop for non-chat modalities |
+| Engine core | `open-sse/handlers/chatCore.js`, `open-sse/handlers/chatCore/` | Format detect, translate, dispatch, refresh-retry, streaming |
+| Translator | `open-sse/translator/` | Format registry, request/response pairs, pivot via OpenAI |
+| Executors | `open-sse/executors/` | Per-provider upstream call; `default.js` for compatible APIs |
+| Registry | `open-sse/providers/registry/{id}.js`, `open-sse/providers/index.js` | Transport, models, OAuth config per provider; builds provider maps |
+| Live models | `open-sse/services/liveModelResolvers.js` | Per-provider live catalog fetchers used by `/v1/models` |
+| Stream utils | `open-sse/utils/stream.js` | Canonical SSE stream creation, piping, disconnect handling |
+| Persistence | `src/lib/db/` | SQLite adapters, schema, migrations, repositories |
+| CLI launcher | `cli/` | Separate npm package; installs/starts the server, talks to its HTTP API |
+| MITM proxy | `src/mitm/` | Separate MITM server process with per-tool handlers, cert/DNS handling |
+
+Notes: `registry/index.js` is a generated static import list;
+`open-sse/providers/index.js` derives provider/model/OAuth/media maps from the entries
+and `open-sse/config/providers.js` re-exports them. `liveModelResolvers.js` maps
+provider ids to async resolvers (codex, chatgpt, minimax, opencode, kiro, qoder,
+qoder-cn, kimchi, github, clinepass, cline, grok-cli, cursor, zed, commandcode);
+`/v1/models` calls `resolveLiveModels` so account-backed catalogs stay current.
+`open-sse/utils/stream.js` is the single home for stream creation, SSE
+parsing/formatting, tool-call-id repair, usage estimation, and the disconnect
+controller; SSE constants live in `open-sse/utils/sseConstants.js` and are re-exported
+by `stream.js`. The `cli/` package's connect flow lists models live from the running
+server (`GET /v1/models`). `src/mitm/server.js` runs as its own process (Docker copies
+`src/mitm/` + `node-forge` explicitly) and reads alias mappings via
+`src/mitm/dbReader.js`.
+
+## Deployment
+
+Local development runs the Next.js app directly (`npm run dev`, port 20127 by default in
+`package.json`). Production serves `custom-server.js`, which wraps the Next standalone
+server, derives the client IP from the TCP socket, and strips attacker-controlled
+forwarding headers.
+
+Docker is the packaged deployment: the `Dockerfile` runner sets `PORT=20128`,
+`HOSTNAME=0.0.0.0`, `DATA_DIR=/app/data`, exposes 20128, and starts `custom-server.js`.
+`docker-compose.yml` runs `ghcr.io/d0nj/6outer:latest` with the `9router-data` volume
+at `/app/data`, so the SQLite file, backups, and generated secrets persist across
+replacements.
+
+Releases are batched, not per-push. Release Please (`.github/workflows/release.yml`,
+`release-please-config.json`) maintains a release PR from Conventional Commits; merging
+bumps root + CLI versions together, updates the changelog, and cuts the `vX.Y.Z` tag.
+`.github/workflows/docker-publish.yml` builds two modes: tag `vX.Y.Z` (release)
+validates the tag against both package versions, publishes `ghcr.io/d0nj/6outer:X.Y.Z`,
+smoke-tests `/api/health`, and does not move `:latest`; push to `master` (continuous)
+publishes `ghcr.io/d0nj/6outer:sha-<commit>`, smoke-tests, then promotes the verified
+image to `:latest`.
+
+## Failure modes
+
+- **Account cooldown/rotation.** Fallback-eligible errors (rules in
+  `open-sse/config/errorConfig.js`, evaluated by `open-sse/services/accountFallback.js`)
+  cool the account down and rotate to the next credential, then across combo members,
+  before the request fails. Request-scoped errors (bad shape, context overflow) do not
+  penalize the credential.
+- **Token refresh retry.** On upstream 401/403, `chatCore` calls `refreshWithRetry`
+  around the executor's `refreshCredentials` (3 attempts,
+  `open-sse/services/tokenRefresh.js`), mutates the rotated refresh token back between
+  attempts, persists via the host callback, and retries once. If persistence fails, the
+  retry is skipped.
+- **Stream disconnects/stalls.** `createStreamController` aborts the upstream fetch
+  shortly after client disconnect; disconnect-aware piping turns network resets/aborts
+  into a graceful close (synthesized terminal frame where the client format needs one).
+  A stall watchdog aborts when no upstream bytes arrive within `STREAM_STALL_TIMEOUT_MS`
+  (default 360s). Missing usage metadata falls back to an estimate.
+
+## Security boundaries
+
+- **Dashboard auth.** `src/proxy.js` delegates to the dashboard guard; sessions are
+  HS256 JWTs (24h) in the httpOnly `auth_token` cookie
+  (`src/lib/auth/dashboardSession.js`), signed with `JWT_SECRET` or a generated secret
+  file under `DATA_DIR` (mode 0600). Passwords are bcrypt-hashed in settings; the
+  initial password comes from `INITIAL_PASSWORD`.
+- **Local API keys.** Keys are `sk-{machineId}-{keyId}-{crc8}`; the CRC is HMAC-SHA256
+  over machine id + key id keyed by `API_KEY_SECRET` (`src/shared/utils/apiKey.js`).
+  Keys live in the `apiKeys` table and are enforced only when `requireApiKey` is on.
+- **Secrets at rest.** Provider API keys/tokens are stored in the
+  `providerConnections.data` JSON column inside the SQLite file; protect the `DATA_DIR`
+  volume accordingly.
+- **Environment secrets.** `INITIAL_PASSWORD` defaults to `123456` when unset and must
+  be changed for any reachable deployment; set `JWT_SECRET`, `API_KEY_SECRET`, and
+  `MACHINE_ID_SALT` explicitly. `.env.example` is the current env contract.
+
+## Environment matrix (headline variables)
+
+Only variables read by runtime code today; per-provider tuning variables exist beyond
+this list.
+
+| Group | Variables | Notes |
+|---|---|---|
+| Runtime | `DATA_DIR`, `PORT`, `HOSTNAME`, `NODE_ENV` | Storage root and listener; Docker defaults 20128 / `/app/data` |
+| Auth | `JWT_SECRET`, `INITIAL_PASSWORD`, `API_KEY_SECRET`, `MACHINE_ID_SALT`, `AUTH_COOKIE_SECURE` | Session signing, first password, key HMAC, cookie Secure flag |
+| URLs | `BASE_URL`, `NEXT_PUBLIC_BASE_URL`, `HEADROOM_URL`, `MITM_ROUTER_BASE`, `SEARXNG_URL` | Public base URL; DB URL settings fall back to env, then defaults |
+| Proxy | `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY` (+ lowercase) | Outbound proxy for upstream calls; per-connection proxies also exist |
+| Timeouts | `STREAM_STALL_TIMEOUT_MS`, `STREAM_FIRST_CHUNK_TIMEOUT_MS`, `FETCH_CONNECT_TIMEOUT_MS`, `RESPONSES_JSON_IDLE_TIMEOUT_MS`, `FETCH_FRESH_RETRY` | Stream/fetch deadlines in `open-sse/config/runtimeConfig.js` |
+| Ops | `ENABLE_REQUEST_LOGS`, `LOG_LEVEL`, `OBSERVABILITY_ENABLED` | Deep request logs, log verbosity, observability pipeline |

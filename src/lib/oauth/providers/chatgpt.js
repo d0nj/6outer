@@ -71,17 +71,17 @@ function buildAuthUrl(config, redirectUri, state, codeChallenge, extra = {}) {
   params.set("response_type", "code");
   params.set("redirect_uri", redirectUri);
   params.set("scope", config.scope || "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct");
-  params.set("resource", config.resource || "https://api.openai.com/v1");
+  params.set("resource", config.resource);
   params.set("state", state);
   if (extra.nonce) params.set("nonce", extra.nonce);
   params.set("code_challenge_method", config.codeChallengeMethod || "S256");
   if (codeChallenge) params.set("code_challenge", codeChallenge);
-  return (config.authorizeUrl || "https://auth.openai.com/api/accounts/authorize") + "?" + params.toString();
+  return config.authorizeUrl + "?" + params.toString();
 }
 
 async function exchangeToken(config, code, redirectUri, codeVerifier, clientId) {
   const resolvedClientId = typeof clientId === "string" ? clientId : clientId?.clientId || config.clientId || "dynamic_agent_client";
-  const response = await fetch(config.tokenUrl || "https://auth.openai.com/api/accounts/oauth/token", {
+  const response = await fetch(config.tokenUrl, {
     method: "POST",
     headers: {
       "Content-Type": "application/x-www-form-urlencoded",
@@ -94,7 +94,7 @@ async function exchangeToken(config, code, redirectUri, codeVerifier, clientId) 
       code: code,
       redirect_uri: redirectUri,
       code_verifier: codeVerifier,
-      resource: config.resource || "https://api.openai.com/v1",
+      resource: config.resource,
     }),
   });
   if (!response.ok) {
@@ -165,10 +165,10 @@ export async function completeChatGPTSignIn({ code, callbackClientId, attempt, j
   const clientId = resolveIssuedClientId(attempt.clientId, callbackClientId);
   let tokens;
   if (fetchImpl) {
-    const response = await fetchImpl(CHATGPT_CONFIG.tokenUrl || "https://auth.openai.com/api/accounts/oauth/token", {
+    const response = await fetchImpl(CHATGPT_CONFIG.tokenUrl, {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json", "User-Agent": CHATGPT_USER_AGENT },
-      body: new URLSearchParams({ grant_type: "authorization_code", client_id: clientId, code, redirect_uri: attempt.redirectUri, code_verifier: attempt.codeVerifier, resource: CHATGPT_CONFIG.resource || "https://api.openai.com/v1" }),
+      body: new URLSearchParams({ grant_type: "authorization_code", client_id: clientId, code, redirect_uri: attempt.redirectUri, code_verifier: attempt.codeVerifier, resource: CHATGPT_CONFIG.resource }),
     });
     if (!response.ok) throw new Error("Token exchange failed: " + (await response.text()));
     tokens = await response.json();

@@ -1,18 +1,18 @@
 import {
-  extractApiKey, isValidApiKey,
-  getProviderCredentials, markAccountUnavailable, clearAccountError,
+  getProviderCredentials, clearAccountError,
 } from "../services/auth.js";
-import { getSettings, getCustomModels } from "@/lib/localDb";
+import { getCustomModels } from "@/lib/localDb";
 import { getModelInfo } from "../services/model.js";
 import { getKeyAccessContext, enforceKeyAccessResolved } from "../services/keyAccess.js";
 import { handleSttCore } from "open-sse/handlers/sttCore.js";
-import { errorResponse, unavailableResponse } from "open-sse/utils/error.js";
+import { errorResponse } from "open-sse/utils/error.js";
 import { HTTP_STATUS } from "open-sse/config/runtimeConfig.js";
 import { AI_PROVIDERS } from "@/shared/constants/providers";
 import * as log from "../utils/logger.js";
 import { checkAndRefreshToken } from "../services/tokenRefresh.js";
 import { resolveConnectionProxyConfig } from "@/lib/network/connectionProxy.js";
 import { isChatGPTSharingConnection } from "open-sse/shared/chatgptSharing.js";
+import { enforceApiKey, runCredentialLoop } from "./runHosted.js";
 
 // Providers requiring credentials for STT
 const CREDENTIALED_PROVIDERS = new Set(
@@ -49,13 +49,8 @@ export async function handleStt(request) {
   const modelStr = formData.get("model");
   log.request("POST", `/v1/audio/transcriptions | ${modelStr}`);
 
-  const settings = await getSettings();
-  if (settings.requireApiKey) {
-    const apiKey = extractApiKey(request);
-    if (!apiKey) return errorResponse(HTTP_STATUS.UNAUTHORIZED, "Missing API key");
-    const valid = await isValidApiKey(apiKey);
-    if (!valid) return errorResponse(HTTP_STATUS.UNAUTHORIZED, "Invalid API key");
-  }
+  const { denied } = await enforceApiKey(request);
+  if (denied) return denied;
 
   if (!modelStr) return errorResponse(HTTP_STATUS.BAD_REQUEST, "Missing model");
   if (!formData.get("file")) return errorResponse(HTTP_STATUS.BAD_REQUEST, "Missing required field: file");
@@ -81,73 +76,53 @@ export async function handleStt(request) {
     return errorResponse(result.status || HTTP_STATUS.BAD_GATEWAY, result.error || "STT failed");
   }
 
-  // Credentialed — fallback loop
-  const excludeConnectionIds = new Set();
   const isXai = provider === "xai";
-  let lastError = null;
-  let lastStatus = null;
 
-  while (true) {
-    let credentials = isXai
-      ? await getProviderCredentials(provider, excludeConnectionIds, model, { authType: "apikey" })
-      : await getProviderCredentials(provider, excludeConnectionIds, model);
-
-    if (!credentials || credentials.allRateLimited) {
-      if (credentials?.allRateLimited) {
-        const msg = lastError || credentials.lastError || "Unavailable";
-        const status = lastStatus || Number(credentials.lastErrorCode) || HTTP_STATUS.SERVICE_UNAVAILABLE;
-        return unavailableResponse(status, `[${provider}/${model}] ${msg}`, credentials.retryAfter, credentials.retryAfterHuman);
+  return runCredentialLoop({
+    provider,
+    model,
+    fetchCredentials: (excludeConnectionIds) => isXai
+      ? getProviderCredentials(provider, excludeConnectionIds, model, { authType: "apikey" })
+      : getProviderCredentials(provider, excludeConnectionIds, model),
+    validateCredentials: async (credentials) => {
+      if (provider === "codex" && isChatGPTSharingConnection(credentials)) {
+        return errorResponse(501, "Codex transcription requires re-authentication");
       }
-      if (excludeConnectionIds.size === 0) return errorResponse(HTTP_STATUS.BAD_REQUEST, `No credentials for provider: ${provider}`);
-      return errorResponse(lastStatus || HTTP_STATUS.SERVICE_UNAVAILABLE, lastError || "All accounts unavailable");
-    }
-
-    if (provider === "codex" && isChatGPTSharingConnection(credentials)) {
-      return errorResponse(501, "Codex transcription requires re-authentication");
-    }
-
-    log.info("AUTH", `\x1b[32mUsing ${provider} account: ${credentials.connectionName}\x1b[0m`);
-
-    let result;
-    try {
-      const isCodex = provider === "codex";
-      if (isCodex) credentials = await checkAndRefreshToken(provider, credentials);
-      const proxyOptions = isCodex
-        ? await resolveConnectionProxyConfig(credentials._connection?.providerSpecificData || credentials.providerSpecificData)
-        : undefined;
-      const args = { provider, model, formData, credentials, sttConfig: AI_PROVIDERS[provider]?.sttConfig, transport: modelTransport, signal: request.signal, proxyOptions };
-      if (isXai) args.proxyOptions = await resolveConnectionProxyConfig(credentials._connection?.providerSpecificData || credentials.providerSpecificData);
-      result = await handleSttCore(args);
-      if (isCodex && result.status === 401 && credentials.refreshToken && !request.signal.aborted) {
-        const previous = credentials.accessToken;
-        credentials = await checkAndRefreshToken(provider, credentials, { force: true });
-        if (credentials.accessToken !== previous) result = await handleSttCore({ ...args, credentials });
+      return null;
+    },
+    invoke: async (credentials) => {
+      try {
+        const isCodex = provider === "codex";
+        let attemptCredentials = credentials;
+        if (isCodex) attemptCredentials = await checkAndRefreshToken(provider, attemptCredentials);
+        const proxyOptions = isCodex
+          ? await resolveConnectionProxyConfig(attemptCredentials._connection?.providerSpecificData || attemptCredentials.providerSpecificData)
+          : undefined;
+        const args = { provider, model, formData, credentials: attemptCredentials, sttConfig: AI_PROVIDERS[provider]?.sttConfig, transport: modelTransport, signal: request.signal, proxyOptions };
+        if (isXai) args.proxyOptions = await resolveConnectionProxyConfig(attemptCredentials._connection?.providerSpecificData || attemptCredentials.providerSpecificData);
+        let result = await handleSttCore(args);
+        if (isCodex && result.status === 401 && attemptCredentials.refreshToken && !request.signal.aborted) {
+          const previous = attemptCredentials.accessToken;
+          attemptCredentials = await checkAndRefreshToken(provider, attemptCredentials, { force: true });
+          if (attemptCredentials.accessToken !== previous) result = await handleSttCore({ ...args, credentials: attemptCredentials });
+        }
+        if (result.success && isCodex) {
+          await clearAccountError(credentials.connectionId, attemptCredentials, model);
+        }
+        return result;
+      } catch {
+        return errorResponse(HTTP_STATUS.BAD_GATEWAY, "STT credential or transport failure");
       }
-      if (result.success) {
-        if (isCodex) await clearAccountError(credentials.connectionId, credentials, model);
-        return result.response;
+    },
+    interceptFailure: async ({ result }) => {
+      if (request.signal.aborted) return errorResponse(504, "Transcription cancelled");
+      if (provider === "codex" && [400, 413, 501, 504].includes(result.status)) {
+        return result.response || errorResponse(result.status, result.error);
       }
-    } catch {
-      return errorResponse(HTTP_STATUS.BAD_GATEWAY, "STT credential or transport failure");
-    }
-
-    if (request.signal.aborted) return errorResponse(504, "Transcription cancelled");
-    // Bad audio / unsupported parameters are client errors, not broken accounts.
-    if (provider === "codex" && [400, 413, 501, 504].includes(result.status)) {
-      return result.response || errorResponse(result.status, result.error);
-    }
-
-    if (isXai && [400, 413, 415, 422, 504].includes(result.status)) {
-      return result.response || errorResponse(result.status, result.error);
-    }
-
-    const { shouldFallback } = await markAccountUnavailable(credentials.connectionId, result.status, result.error, provider, model);
-    if (shouldFallback) {
-      excludeConnectionIds.add(credentials.connectionId);
-      lastError = result.error;
-      lastStatus = result.status;
-      continue;
-    }
-    return result.response || errorResponse(result.status, result.error);
-  }
+      if (isXai && [400, 413, 415, 422, 504].includes(result.status)) {
+        return result.response || errorResponse(result.status, result.error);
+      }
+      return null;
+    },
+  });
 }

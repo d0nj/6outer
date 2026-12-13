@@ -14,7 +14,7 @@ import { handleChatCore } from "open-sse/handlers/chatCore.js";
 import { DEFAULT_HEADROOM_URL } from "@/lib/headroom/detect";
 import { getTransform as getPxpipeTransform } from "@/lib/pxpipe/loader.js";
 import { appendPxpipeEvent } from "@/lib/pxpipe/events.js";
-import { errorResponse, unavailableResponse } from "open-sse/utils/error.js";
+import { errorResponse } from "open-sse/utils/error.js";
 import { classifyClaudeError } from "open-sse/utils/claudeCloaking.js";
 import { upstreamResponseHeaders } from "open-sse/utils/upstreamHeaders.js";
 import { handleComboChat, handleFusionChat, detectRequiredCapabilities } from "open-sse/services/combo.js";
@@ -30,6 +30,7 @@ import { getProjectIdForConnection } from "open-sse/services/projectId.js";
 import { stripModelContextMarker } from "open-sse/utils/modelMarkers.js";
 import { getKeyAccessContext, enforceKeyAccess, filterAdapterModels } from "../services/keyAccess.js";
 import { resolveSmartChoice } from "../services/systemoneRouter.js";
+import { runCredentialLoop } from "./runHosted.js";
 
 /**
  * Handle chat completion request
@@ -284,180 +285,165 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
     return errorResponse(501, "Compact requests are not supported for ChatGPT sign-in");
   }
 
-  // Try with available accounts (fallback on errors)
-  const excludeConnectionIds = new Set();
-  let lastError = null;
-  let lastStatus = null;
-  let lastHeaders = null;
+  let refreshedCredentials;
+  let claudeError = null;
 
-  while (true) {
-    const credentials = await getProviderCredentials(provider, excludeConnectionIds, model, {
+  return runCredentialLoop({
+    provider,
+    model,
+    tag: "CHAT",
+    unavailableStatus: HTTP_STATUS.SERVICE_UNAVAILABLE,
+    announceAccount: false,
+    fetchCredentials: (excludeConnectionIds) => getProviderCredentials(provider, excludeConnectionIds, model, {
       requestedModel: requestedModel || model,
       quotaModel,
-    });
-
-    // All accounts unavailable
-    if (!credentials || credentials.allRateLimited) {
-      if (credentials?.allRateLimited) {
-        const errorMsg = lastError || credentials.lastError || "Unavailable";
-        const status = HTTP_STATUS.SERVICE_UNAVAILABLE;
-        log.warn("CHAT", `[${provider}/${model}] ${errorMsg} (${credentials.retryAfterHuman})`);
-        return unavailableResponse(status, `[${provider}/${model}] ${errorMsg}`, credentials.retryAfter, credentials.retryAfterHuman, lastHeaders);
+    }),
+    validateCredentials: async (credentials) => {
+      refreshedCredentials = await checkAndRefreshToken(provider, credentials);
+      if ((provider === "codex" || provider === "chatgpt") && refreshedCredentials?.providerSpecificData?.reauthRequired === true) {
+        return {
+          skip: true,
+          lastError: provider === "chatgpt" ? "ChatGPT connection requires re-authentication" : "Codex connection requires re-authentication",
+          lastStatus: HTTP_STATUS.UNAUTHORIZED,
+        };
       }
-      if (excludeConnectionIds.size === 0) {
-        log.warn("AUTH", `No active credentials for provider: ${provider}`);
-        return errorResponse(HTTP_STATUS.NOT_FOUND, `No active credentials for provider: ${provider}`);
-      }
-      log.warn("CHAT", "No more accounts available", { provider });
-      return errorResponse(lastStatus || HTTP_STATUS.SERVICE_UNAVAILABLE, lastError || "All accounts unavailable", lastHeaders);
-    }
-
-    // Account selection shown in the unified "▶" line (acc:...)
-    const refreshedCredentials = await checkAndRefreshToken(provider, credentials);
-    if ((provider === "codex" || provider === "chatgpt") && refreshedCredentials?.providerSpecificData?.reauthRequired === true) {
-      excludeConnectionIds.add(credentials.connectionId);
-      lastError = provider === "chatgpt" ? "ChatGPT connection requires re-authentication" : "Codex connection requires re-authentication";
-      lastStatus = HTTP_STATUS.UNAUTHORIZED;
-      continue;
-    }
-
-    // Ensure real project ID is available for providers that need it (P0 fix: cold miss)
-    if ((provider === "antigravity" || provider === "gemini-cli") && !refreshedCredentials.projectId) {
-      const pid = await getProjectIdForConnection(credentials.connectionId, refreshedCredentials.accessToken, provider);
-      if (pid) {
-        refreshedCredentials.projectId = pid;
-        // Persist to DB in background so subsequent requests have it immediately
-        updateProviderCredentials(credentials.connectionId, { projectId: pid }).catch(() => { });
-      }
-    }
-
-    const guardedConnectionId = credentials.connectionId || refreshedCredentials.connectionId || refreshedCredentials.id || null;
-    let guardedGeneration = refreshedCredentials.lastRefreshAt ?? null;
-    let guardedSnapshot = {
-      ...refreshedCredentials,
-      connectionId: guardedConnectionId,
-      id: guardedConnectionId,
-      providerSpecificData: { ...(refreshedCredentials.providerSpecificData || {}) },
-    };
-
-    // Use shared chatCore
-    const result = await handleChatCore({
-      body: { ...body, model: `${provider}/${model}` },
-      modelInfo: { provider, model },
-      credentials: refreshedCredentials,
-      log,
-      clientRawRequest,
-      connectionId: credentials.connectionId,
-      userAgent,
-      apiKey,
-      ccFilterNaming: !!chatSettings.ccFilterNaming,
-      rtkEnabled: !!chatSettings.rtkEnabled,
-      headroomEnabled: !!chatSettings.headroomEnabled,
-      headroomUrl: chatSettings.headroomUrl || DEFAULT_HEADROOM_URL,
-      headroomCompressUserMessages: !!chatSettings.headroomCompressUserMessages,
-      headroomTimeoutMs: chatSettings.headroomTimeoutMs,
-      cavemanEnabled: !!chatSettings.cavemanEnabled,
-      cavemanLevel: chatSettings.cavemanLevel || "full",
-      ponytailEnabled: !!chatSettings.ponytailEnabled,
-      ponytailLevel: chatSettings.ponytailLevel || "full",
-      customPromptEnabled: !!chatSettings.customPromptEnabled,
-      customPrompt: chatSettings.customPrompt || "",
-      reaAllowEnabled: !!chatSettings.reaAllowEnabled,
-      pxpipeEnabled: !!chatSettings.pxpipeEnabled,
-      pxpipeMinChars: chatSettings.pxpipeMinChars,
-      pxpipeTimeoutMs: chatSettings.pxpipeTimeoutMs,
-      // Lazily warms the in-process module on first use; null when not installed (fail-open)
-      pxpipeTransform: chatSettings.pxpipeEnabled ? await getPxpipeTransform() : null,
-      onPxpipeEvent: appendPxpipeEvent,
-      providerThinking,
-      // Per-provider user overrides (custom headers / connect timeout) from settings
-      providerOverrides: (chatSettings.providerOverrides || {})[provider] || null,
-      // Detect source format by endpoint + body
-      sourceFormatOverride: request?.url ? detectFormatByEndpoint(new URL(request.url).pathname, body) : null,
-      onBeforeCredentialsRefresh: (provider === "codex" || provider === "chatgpt") ? async (creds) => {
-        const connectionId = creds?.connectionId || credentials.connectionId;
-        if (!connectionId) return null;
-        const latest = await getProviderConnectionById(connectionId).catch(() => null);
-        if (!latest) return null;
-        const latestMs = Date.parse(latest.lastRefreshAt || "");
-        const credsMs = Date.parse(creds?.lastRefreshAt || "");
-        const dbNewer = Number.isFinite(latestMs) && (!Number.isFinite(credsMs) || latestMs > credsMs);
-        if (dbNewer && latest.refreshToken && latest.refreshToken !== creds?.refreshToken) {
-          guardedGeneration = latest.lastRefreshAt ?? null;
-          guardedSnapshot = {
-            ...guardedSnapshot,
-            accessToken: latest.accessToken,
-            refreshToken: latest.refreshToken,
-            expiresAt: latest.expiresAt || latest.tokenExpiresAt,
-            expiresIn: latest.expiresIn,
-            lastRefreshAt: latest.lastRefreshAt,
-            providerSpecificData: { ...(latest.providerSpecificData || {}) },
-          };
-          return {
-            accessToken: latest.accessToken,
-            refreshToken: latest.refreshToken,
-            expiresAt: latest.expiresAt || latest.tokenExpiresAt,
-            expiresIn: latest.expiresIn,
-            lastRefreshAt: latest.lastRefreshAt,
-            providerSpecificData: latest.providerSpecificData,
-          };
+      return null;
+    },
+    invoke: async (credentials) => {
+      // Ensure real project ID is available for providers that need it (P0 fix: cold miss)
+      if ((provider === "antigravity" || provider === "gemini-cli") && !refreshedCredentials.projectId) {
+        const pid = await getProjectIdForConnection(credentials.connectionId, refreshedCredentials.accessToken, provider);
+        if (pid) {
+          refreshedCredentials.projectId = pid;
+          // Persist to DB in background so subsequent requests have it immediately
+          updateProviderCredentials(credentials.connectionId, { projectId: pid }).catch(() => { });
         }
-        return null;
-      } : undefined,
-      onCredentialsRefreshed: async (newCreds) => {
-        if (provider === "codex" || provider === "chatgpt") {
-          return provider === "chatgpt"
-            ? persistChatGPTCredentials(guardedConnectionId, newCreds, guardedSnapshot, { expectedLastRefreshAt: guardedGeneration })
-            : persistCodexCredentials(guardedConnectionId, newCreds, guardedSnapshot, { expectedLastRefreshAt: guardedGeneration });
-        }
-        await updateProviderCredentials(credentials.connectionId, {
-          ...newCreds,
-          existingProviderSpecificData: credentials.providerSpecificData,
-          testStatus: "active"
-        });
-      },
-      onRequestSuccess: async () => {
-        await clearAccountError(credentials.connectionId, credentials, quotaModel);
-        // "Consecutive" strikes: a success clears the breaker for this pair.
-        clearAntigravityStrikes(credentials.connectionId, quotaModel);
       }
-    });
+      const guardedConnectionId = credentials.connectionId || refreshedCredentials.connectionId || refreshedCredentials.id || null;
+      let guardedGeneration = refreshedCredentials.lastRefreshAt ?? null;
+      let guardedSnapshot = {
+        ...refreshedCredentials,
+        connectionId: guardedConnectionId,
+        id: guardedConnectionId,
+        providerSpecificData: { ...(refreshedCredentials.providerSpecificData || {}) },
+      };
 
-    if (result.success) return result.response;
-
-    // A request-scoped Claude failure (model-level 429, entitlement refusal,
-    // transport error) belongs to this request. Rotating accounts or cooling
-    // the credential down would evict a healthy connection.
-    const claudeError = provider === "claude"
-      ? classifyClaudeError(result.status, result.error, result.response?.headers)
-      : null;
-    if (claudeError?.requestScoped) return result.response;
-    // Antigravity 409/429: refresh live quota to get exact resetAt before locking
-    let quotaResetMs = null;
-    let resetsAtMs = result.resetsAtMs || claudeError?.resetsAtMs;
-    if (provider === "antigravity" && (result.status === 409 || result.status === 429)) {
-      quotaResetMs = await handleAntigravityQuotaError(
-        credentials.connectionId, result.status, quotaModel,
-        refreshedCredentials.accessToken, credentials.providerSpecificData
-      );
-      if (quotaResetMs) resetsAtMs = quotaResetMs;
-    }
-
-    // Exhausted Antigravity model is blocked only in RAM cache until upstream resetAt.
-    // Do not persist a modelLock_* for this path.
-    const shouldFallback = provider === "antigravity" && quotaResetMs
-      ? true
-      : (await markAccountUnavailable(credentials.connectionId, result.status, result.error, provider, quotaModel, resetsAtMs)).shouldFallback;
-
-    if (shouldFallback) {
-      log.warn("FALLBACK", `⇄ ACC:${credentials.connectionName} UNAVAILABLE (${result.status}) → NEXT ACCOUNT`);
-      excludeConnectionIds.add(credentials.connectionId);
-      lastError = result.error;
-      lastStatus = result.status;
-      lastHeaders = upstreamResponseHeaders(result.response?.headers);
-      continue;
-    }
-
-    return result.response;
-  }
+      // Use shared chatCore
+      return handleChatCore({
+        body: { ...body, model: `${provider}/${model}` },
+        modelInfo: { provider, model },
+        credentials: refreshedCredentials,
+        log,
+        clientRawRequest,
+        connectionId: credentials.connectionId,
+        userAgent,
+        apiKey,
+        ccFilterNaming: !!chatSettings.ccFilterNaming,
+        rtkEnabled: !!chatSettings.rtkEnabled,
+        headroomEnabled: !!chatSettings.headroomEnabled,
+        headroomUrl: chatSettings.headroomUrl || DEFAULT_HEADROOM_URL,
+        headroomCompressUserMessages: !!chatSettings.headroomCompressUserMessages,
+        headroomTimeoutMs: chatSettings.headroomTimeoutMs,
+        cavemanEnabled: !!chatSettings.cavemanEnabled,
+        cavemanLevel: chatSettings.cavemanLevel || "full",
+        ponytailEnabled: !!chatSettings.ponytailEnabled,
+        ponytailLevel: chatSettings.ponytailLevel || "full",
+        customPromptEnabled: !!chatSettings.customPromptEnabled,
+        customPrompt: chatSettings.customPrompt || "",
+        reaAllowEnabled: !!chatSettings.reaAllowEnabled,
+        pxpipeEnabled: !!chatSettings.pxpipeEnabled,
+        pxpipeMinChars: chatSettings.pxpipeMinChars,
+        pxpipeTimeoutMs: chatSettings.pxpipeTimeoutMs,
+        // Lazily warms the in-process module on first use; null when not installed (fail-open)
+        pxpipeTransform: chatSettings.pxpipeEnabled ? await getPxpipeTransform() : null,
+        onPxpipeEvent: appendPxpipeEvent,
+        providerThinking,
+        // Per-provider user overrides (custom headers / connect timeout) from settings
+        providerOverrides: (chatSettings.providerOverrides || {})[provider] || null,
+        // Detect source format by endpoint + body
+        sourceFormatOverride: request?.url ? detectFormatByEndpoint(new URL(request.url).pathname, body) : null,
+        onBeforeCredentialsRefresh: (provider === "codex" || provider === "chatgpt") ? async (creds) => {
+          const connectionId = creds?.connectionId || credentials.connectionId;
+          if (!connectionId) return null;
+          const latest = await getProviderConnectionById(connectionId).catch(() => null);
+          if (!latest) return null;
+          const latestMs = Date.parse(latest.lastRefreshAt || "");
+          const credsMs = Date.parse(creds?.lastRefreshAt || "");
+          const dbNewer = Number.isFinite(latestMs) && (!Number.isFinite(credsMs) || latestMs > credsMs);
+          if (dbNewer && latest.refreshToken && latest.refreshToken !== creds?.refreshToken) {
+            guardedGeneration = latest.lastRefreshAt ?? null;
+            guardedSnapshot = {
+              ...guardedSnapshot,
+              accessToken: latest.accessToken,
+              refreshToken: latest.refreshToken,
+              expiresAt: latest.expiresAt || latest.tokenExpiresAt,
+              expiresIn: latest.expiresIn,
+              lastRefreshAt: latest.lastRefreshAt,
+              providerSpecificData: { ...(latest.providerSpecificData || {}) },
+            };
+            return {
+              accessToken: latest.accessToken,
+              refreshToken: latest.refreshToken,
+              expiresAt: latest.expiresAt || latest.tokenExpiresAt,
+              expiresIn: latest.expiresIn,
+              lastRefreshAt: latest.lastRefreshAt,
+              providerSpecificData: latest.providerSpecificData,
+            };
+          }
+          return null;
+        } : undefined,
+        onCredentialsRefreshed: async (newCreds) => {
+          if (provider === "codex" || provider === "chatgpt") {
+            return provider === "chatgpt"
+              ? persistChatGPTCredentials(guardedConnectionId, newCreds, guardedSnapshot, { expectedLastRefreshAt: guardedGeneration })
+              : persistCodexCredentials(guardedConnectionId, newCreds, guardedSnapshot, { expectedLastRefreshAt: guardedGeneration });
+          }
+          await updateProviderCredentials(credentials.connectionId, {
+            ...newCreds,
+            existingProviderSpecificData: credentials.providerSpecificData,
+            testStatus: "active"
+          });
+        },
+        onRequestSuccess: async () => {
+          await clearAccountError(credentials.connectionId, credentials, quotaModel);
+          // "Consecutive" strikes: a success clears the breaker for this pair.
+          clearAntigravityStrikes(credentials.connectionId, quotaModel);
+        }
+      });
+    },
+    interceptFailure: ({ result }) => {
+      // A request-scoped Claude failure (model-level 429, entitlement refusal,
+      // transport error) belongs to this request. Rotating accounts or cooling
+      // the credential down would evict a healthy connection.
+      claudeError = provider === "claude"
+        ? classifyClaudeError(result.status, result.error, result.response?.headers)
+        : null;
+      if (claudeError?.requestScoped) return result.response;
+      return null;
+    },
+    markUnavailable: async ({ credentials, result }) => {
+      // Antigravity 409/429: refresh live quota to get exact resetAt before locking
+      let quotaResetMs = null;
+      let resetsAtMs = result.resetsAtMs || claudeError?.resetsAtMs;
+      if (provider === "antigravity" && (result.status === 409 || result.status === 429)) {
+        quotaResetMs = await handleAntigravityQuotaError(
+          credentials.connectionId, result.status, quotaModel,
+          refreshedCredentials.accessToken, credentials.providerSpecificData
+        );
+        if (quotaResetMs) resetsAtMs = quotaResetMs;
+      }
+      // Exhausted Antigravity model is blocked only in RAM cache until upstream resetAt.
+      // Do not persist a modelLock_* for this path.
+      const shouldFallback = provider === "antigravity" && quotaResetMs
+        ? true
+        : (await markAccountUnavailable(credentials.connectionId, result.status, result.error, provider, quotaModel, resetsAtMs)).shouldFallback;
+      if (shouldFallback) log.warn("FALLBACK", `⇄ ACC:${credentials.connectionName} UNAVAILABLE (${result.status}) → NEXT ACCOUNT`);
+      return { shouldFallback, lastHeaders: shouldFallback ? upstreamResponseHeaders(result.response?.headers) : undefined, fallbackLog: false };
+    },
+    respondFailure: ({ result }) => result.response,
+    onCredentialsMissing: async () => {
+      log.warn("AUTH", `No active credentials for provider: ${provider}`);
+      return errorResponse(HTTP_STATUS.NOT_FOUND, `No active credentials for provider: ${provider}`);
+    },
+  });
 }

@@ -1,15 +1,6 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
-import {
-  AreaChart,
-  Area,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  ResponsiveContainer,
-} from "recharts";
 import { Card, Button } from "@/shared/components";
 
 const fmtTokens = (n) => {
@@ -47,6 +38,72 @@ const REASON_LABELS = {
   disabled: "Disabled",
   not_installed: "Not installed",
 };
+
+function TokensSavedChart({ data }) {
+  const values = (data || []).map((d) => d.tokensSavedEst || 0);
+  const maxValue = Math.max(0, ...values);
+  if (!values.length || maxValue <= 0) return null;
+  const leftPad = 52;
+  const rightPad = 8;
+  const topPad = 8;
+  const bottomPad = 22;
+  const plotW = 600 - leftPad - rightPad;
+  const plotH = 220 - topPad - bottomPad;
+  const roundCoord = (n) => Math.round(n * 10) / 10;
+  const pointX = (i) => roundCoord(values.length <= 1 ? leftPad + plotW / 2 : leftPad + (plotW * i) / (values.length - 1));
+  const pointY = (v) => roundCoord(topPad + plotH - (maxValue > 0 ? (v / maxValue) * plotH : 0));
+  const linePath = values.map((v, i) => `${i === 0 ? "M" : "L"}${pointX(i)},${pointY(v)}`).join(" ");
+  const areaPath = `${linePath} L${pointX(values.length - 1)},${topPad + plotH} L${pointX(0)},${topPad + plotH} Z`;
+  const xStep = Math.max(1, Math.ceil(values.length / 7));
+  const yTicks = [0, maxValue / 2, maxValue];
+  return (
+    <svg viewBox="0 0 600 220" width="100%" height={220} role="img" aria-label="Tokens saved">
+      <defs>
+        <linearGradient id="gradPxpipe" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="5%" stopColor="var(--color-success)" stopOpacity={0.25} />
+          <stop offset="95%" stopColor="var(--color-success)" stopOpacity={0} />
+        </linearGradient>
+      </defs>
+      {yTicks.map((tick, i) => (
+        <line
+          key={i}
+          x1={leftPad}
+          x2={600 - rightPad}
+          y1={pointY(tick)}
+          y2={pointY(tick)}
+          stroke="var(--color-border)"
+          strokeDasharray="3 3"
+          strokeOpacity={0.6}
+        />
+      ))}
+      {yTicks.map((tick, i) => (
+        <text key={i} x={leftPad - 6} y={pointY(tick)} textAnchor="end" dominantBaseline="middle" fontSize={11} fill="currentColor" fillOpacity={0.6}>
+          {fmtTokens(tick)}
+        </text>
+      ))}
+      {data.map((d, i) => (i % xStep === 0 || i === data.length - 1) ? (
+        <text
+          key={i}
+          x={pointX(i)}
+          y={220 - 6}
+          textAnchor={i === 0 ? "start" : i === data.length - 1 ? "end" : "middle"}
+          fontSize={11}
+          fill="currentColor"
+          fillOpacity={0.6}
+        >
+          {String(d.date || "").slice(5)}
+        </text>
+      ) : null)}
+      <path d={areaPath} fill="url(#gradPxpipe)" stroke="none" />
+      <path d={linePath} fill="none" stroke="var(--color-success)" strokeWidth={2} />
+      {values.map((v, i) => (
+        <circle key={i} cx={pointX(i)} cy={pointY(v)} r={values.length === 1 ? 4 : 3} fill="var(--color-success)">
+          <title>{`${data[i].date}: ${fmtTokens(v)} Tokens saved`}</title>
+        </circle>
+      ))}
+    </svg>
+  );
+}
 
 function SummaryCard({ label, value, sub, tone }) {
   return (
@@ -182,32 +239,7 @@ export default function PxpipeClient() {
       <Card className="p-4">
         <h3 className="font-medium mb-3">Tokens saved — last 30 days</h3>
         {stats?.timeline?.some((d) => d.tokensSavedEst > 0) ? (
-          <ResponsiveContainer width="100%" height={220}>
-            <AreaChart data={stats.timeline} margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
-              <defs>
-                <linearGradient id="gradPxpipe" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%" stopColor="var(--color-success)" stopOpacity={0.25} />
-                  <stop offset="95%" stopColor="var(--color-success)" stopOpacity={0} />
-                </linearGradient>
-              </defs>
-              <CartesianGrid stroke="var(--color-border)" strokeDasharray="3 3" strokeOpacity={0.6} />
-              <XAxis dataKey="date" tick={{ fontSize: 11, fill: "currentColor", fillOpacity: 0.6 }} tickLine={false} axisLine={false} tickFormatter={(d) => d.slice(5)} />
-              <YAxis tick={{ fontSize: 11, fill: "currentColor", fillOpacity: 0.6 }} tickLine={false} axisLine={false} tickFormatter={fmtTokens} width={48} />
-              <Tooltip
-                contentStyle={{
-                  backgroundColor: "var(--color-surface)",
-                  border: "1px solid var(--color-border)",
-                  borderRadius: "12px",
-                  boxShadow: "var(--lg-shadow)",
-                  fontSize: "12px",
-                  color: "var(--color-text-main)",
-                }}
-                formatter={(v) => [fmtTokens(v), "Tokens saved"]}
-                labelFormatter={(d) => d}
-              />
-              <Area type="monotone" dataKey="tokensSavedEst" stroke="var(--color-success)" fill="url(#gradPxpipe)" strokeWidth={2} isAnimationActive={false} />
-            </AreaChart>
-          </ResponsiveContainer>
+          <TokensSavedChart data={stats.timeline} />
         ) : (
           <div className="h-32 flex items-center justify-center text-text-muted text-sm">
             No savings recorded yet — enable PXPIPE in the Token Saver and route a large Claude-format request.

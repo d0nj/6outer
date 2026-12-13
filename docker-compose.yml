@@ -1,6 +1,6 @@
 services:
   9router:
-    image: ghcr.io/d0nj/9router:latest
+    image: ghcr.io/d0nj/6outer:latest
     container_name: 9router
     restart: always
     ports:

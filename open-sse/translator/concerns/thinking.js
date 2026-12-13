@@ -1,19 +1,21 @@
-// Concern: reasoning_effort ↔ provider-native thinking config.
-// Central source of truth for level↔budget maps (web-standard values).
-// Provider-specific application lives in thinkingUnified.js; this file is maps-only.
+// Concern: reasoning_effort <-> provider-native thinking config.
+// Canonical levels/budgets follow LiteLLM (litellm.constants):
+// effort -> thinking budget uses its DEFAULT_REASONING_EFFORT_* thresholds,
+// and budget -> effort buckets by the same numbers. Provider-specific
+// application lives in thinkingUnified.js; this file is maps-only.
 
-// Discrete effort levels, ordered low→high.
-export const EFFORT_LEVELS = ["minimal", "low", "medium", "high", "xhigh", "max"];
+// Discrete effort levels in the universal (LiteLLM/OpenAI-style) vocabulary.
+export const EFFORT_LEVELS = ["minimal", "low", "medium", "high", "xhigh", "max", "ultra"];
 
-// Web-standard level → budget_tokens (Anthropic/Gemini docs).
+// Level -> budget_tokens, LiteLLM DEFAULT_REASONING_EFFORT_*_THINKING_BUDGET.
 export const LEVEL_TO_BUDGET = {
   none: 0,
-  minimal: 512,
+  minimal: 128,
   low: 1024,
-  medium: 8192,
-  high: 24576,
-  xhigh: 32768,
-  max: 128000,
+  medium: 2048,
+  high: 4096,
+  xhigh: 8192,
+  max: 16384,
 };
 
 // Returns budget_tokens for an effort level, or undefined if unknown.
@@ -23,37 +25,35 @@ export function effortToBudget(effort) {
   return LEVEL_TO_BUDGET[String(effort).toLowerCase()];
 }
 
-// OpenAI reasoning_effort → Gemini thinkingLevel (gemini-3 enum: minimal|low|medium|high).
-// Gemini 3 cannot fully disable thinking; "none"/"off" map to "minimal".
-// "xhigh" is preserved (not collapsed to "high"): Gemini 4 Hydrogen serves it,
-// and the gemini-level clamp in thinkingUnified.js downgrades it to "high"
-// for models whose advertised levels lack xhigh. "max" is not a Gemini level.
+// OpenAI reasoning_effort -> Gemini thinkingLevel.
+// Gemini cannot fully disable thinking; "none"/"off" map to "minimal"
+// (LiteLLM: disable/none -> minimal, or low when minimal is unsupported).
+// Anything outside the Gemini level vocabulary is unsupported and returns
+// null; callers drop the thinking config instead of substituting a level
+// (LiteLLM raises UnsupportedParamsError for these).
 export function effortToThinkingLevel(effort) {
   const e = String(effort).toLowerCase().trim();
   if (e === "none" || e === "off") return "minimal";
-  if (e === "max") return "high";
-  return e;
+  if (["minimal", "low", "medium", "high", "xhigh"].includes(e)) return e;
+  return null;
 }
 
-// Numeric budget → nearest discrete level (reverse map via thresholds).
-// Returns null when budget <= 0 (no reasoning).
-// Thresholds are midpoints between LEVEL_TO_BUDGET values: max (128000) is
-// reachable, with the xhigh/max boundary at the 32768/128000 midpoint (80384).
+// Numeric budget -> effort level, bucketed by LiteLLM threshold constants
+// (reasoning_effort_from_thinking_budget). Returns null when budget <= 0.
 export function budgetToLevel(budget) {
   const b = Number(budget);
   if (!b || b <= 0) return null;
-  if (b <= 768) return "minimal";
-  if (b <= 4096) return "low";
-  if (b <= 16384) return "medium";
-  if (b <= 28672) return "high";
-  if (b <= 80384) return "xhigh";
-  return "max";
+  if (b >= 16384) return "max";
+  if (b >= 8192) return "xhigh";
+  if (b >= 4096) return "high";
+  if (b >= 2048) return "medium";
+  if (b >= 1024) return "low";
+  return "minimal";
 }
 
-// Gemini thinkingBudget (numeric) → OpenAI reasoning_effort (antigravity reverse map).
+// Gemini thinkingBudget (numeric) -> OpenAI reasoning_effort. Same bucketing
+// as budgetToLevel; exposed under the legacy name for antigravity request
+// translation.
 export function budgetToEffort(budget) {
-  if (!budget || budget <= 0) return null;
-  if (budget <= 2048) return "low";
-  if (budget <= 16384) return "medium";
-  return "high";
+  return budgetToLevel(budget);
 }

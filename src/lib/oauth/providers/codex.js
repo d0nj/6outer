@@ -3,20 +3,7 @@ import { extractCodexAccountInfo, extractEmailFromAccessToken } from "../provide
 import { CODEX_ORIGINATOR, getCodexUserAgent } from "open-sse/config/appConstants.js";
 import { isCodexAttemptActive } from "../utils/codexAttempts.js";
 
-export const CODEX_LOGIN_CONFIG = CODEX_CONFIG?.clientId ? CODEX_CONFIG : {
-  clientId: "app_EMoamEEZ73f0CkXaXp7hrann",
-  authorizeUrl: "https://auth.openai.com/oauth/authorize",
-  tokenUrl: "https://auth.openai.com/oauth/token",
-  scope: "openid profile email offline_access api.connectors.read api.connectors.invoke",
-  codeChallengeMethod: "S256",
-  callbackPath: "/auth/callback",
-  responsesUrl: "https://chatgpt.com/backend-api/codex/responses",
-  extraParams: {
-    id_token_add_organizations: "true",
-    codex_cli_simplified_flow: "true",
-    originator: "codex_cli_rs",
-  },
-};
+export const CODEX_LOGIN_CONFIG = CODEX_CONFIG;
 
 function buildAuthUrl(config, redirectUri, state, codeChallenge) {
   const cfg = config?.clientId ? config : CODEX_LOGIN_CONFIG;

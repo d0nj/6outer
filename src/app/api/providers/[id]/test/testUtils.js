@@ -32,7 +32,7 @@ import {
   KIMCHI_CONFIG,
   OPENCODE_CONSOLE_CONFIG,
 } from "@/lib/oauth/constants/oauth";
-import { buildClineHeaders } from "@/shared/utils/clineAuth";
+import { buildClineHeaders } from "open-sse/shared/clineAuth.js";
 import { hasWebIdentityProbe, fetchWebIdentity } from "open-sse/services/webIdentity.js";
 import { fetchLegacyCodexModels, getLegacyAccountId } from "open-sse/shared/codexLegacyModels.js";
 import { isChatGPTSharingConnection } from "open-sse/shared/chatgptSharing.js";

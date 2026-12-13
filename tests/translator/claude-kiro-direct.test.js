@@ -105,7 +105,7 @@ describe("Claude → Kiro (direct route)", () => {
 
     expect(out.additionalModelRequestFields).toBeUndefined();
     expect(out.thinking).toBeUndefined();
-    expect(kiroPromptOf(out)).toContain("<max_thinking_length>24576</max_thinking_length>");
+    expect(kiroPromptOf(out)).toContain("<max_thinking_length>4096</max_thinking_length>");
   });
 
   it("normalizes an unsupported Kiro intensity suffix while preserving agentic behavior", () => {
@@ -131,7 +131,7 @@ describe("Claude → Kiro (direct route)", () => {
       output_config: { effort: "high" },
     });
     expect(out.thinking).toBeUndefined();
-    expect(kiroPromptOf(out)).toContain("<max_thinking_length>24576</max_thinking_length>");
+    expect(kiroPromptOf(out)).toContain("<max_thinking_length>4096</max_thinking_length>");
   });
 
   it("maps Claude-format effort to GPT-5.6 reasoning fields without legacy prompt tags", () => {

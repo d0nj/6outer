@@ -8,7 +8,7 @@ import { describe, it, expect, vi } from "vitest";
 const LOG = { line: vi.fn(), errorLine: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() };
 
 describe("ollama ndjson upstream through the streaming guard", async () => {
-  const { createStreamController } = await import("../../open-sse/utils/streamHandler.js");
+  const { createStreamController } = await import("../../open-sse/utils/stream.js");
   const { handleStreamingResponse } = await import("../../open-sse/handlers/chatCore/streamingHandler.js");
   const { initTranslators } = await import("../../open-sse/translator/index.js");
   const { FORMATS } = await import("../../open-sse/translator/formats.js");

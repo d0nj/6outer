@@ -6,7 +6,7 @@ import { OPENCODE_CONSOLE_CONFIG } from "../constants/oauth.js";
 const DEVICE_GRANT = "urn:ietf:params:oauth:grant-type:device_code";
 
 function serverOf(config) {
-  return String(config.server || "https://opencode.ai/console").replace(/\/+$/, "");
+  return String(config.server).replace(/\/+$/, "");
 }
 
 // Console answers relative verification paths ("/console/device?...").

@@ -44,23 +44,32 @@ describe("AUDIT-002: API key masking", () => {
 
     // The byApiKey stats entries should use apiKeyMasked, not raw apiKey
     // Check the daily summary path
-    const dailyPath = source.match(/stats\.byApiKey\[akKey\] = \{[^}]*apiKeyMasked[^}]*\}/);
+    const dailyPath = source.match(/stats\.byApiKey\[[^\]]+\] = \{[^}]*apiKeyMasked[^}]*\}/);
     expect(dailyPath).not.toBeNull();
     // Check the 24h live path
-    const livePath = source.match(/stats\.byApiKey\[akKey\] = \{[^}]*apiKeyMasked[^}]*\}/g);
+    const livePath = source.match(/stats\.byApiKey\[[^\]]+\] = \{[^}]*apiKeyMasked[^}]*\}/g);
     expect(livePath).not.toBeNull();
-    expect(livePath.length).toBeGreaterThanOrEqual(1);
+    expect(livePath.length).toBeGreaterThanOrEqual(2);
   });
 
-  it("byApiKey object keys should use masked key, not raw key", () => {
+  it("byApiKey object keys should use hashed bucket ids, not raw key", () => {
     const source = fs.readFileSync(
       path.resolve(REPO_ROOT, "src/lib/db/repos/usageRepo.js"),
       "utf-8"
     );
-    // The 24h path should use apiKeyMasked in the akKey template
-    expect(source).toContain("${apiKeyMasked}|${r.model}|${r.provider");
-    // Should NOT use raw r.apiKey in the key
-    expect(source).not.toContain("${r.apiKey}|${r.model}|${r.provider");
+    const statsStart = source.indexOf("export async function getUsageStats");
+    const statsEnd = source.indexOf("export async function getChartData", statsStart);
+    expect(statsStart).toBeGreaterThan(-1);
+    expect(statsEnd).toBeGreaterThan(statsStart);
+    const statsSource = source.slice(statsStart, statsEnd);
+    expect(statsSource).not.toContain("${r.apiKey}|");
+    expect(statsSource).not.toContain("${e.apiKey}|");
+    expect(statsSource).not.toContain("${apiKeyVal}|");
+    expect(statsSource).not.toContain("${apiKeyMasked}|");
+    expect(statsSource).not.toContain("stats.byApiKey[akKey]");
+    expect((statsSource.match(/bucketIdForKey\(/g) || []).length).toBeGreaterThanOrEqual(3);
+    expect(source).toContain("function bucketIdForKey");
+    expect(statsSource).toContain("apiKeyMasked");
   });
 });
 

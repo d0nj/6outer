@@ -12,7 +12,6 @@ export default function AntigravityToolCard({
   apiKeys,
   activeProviders,
   hasActiveProviders,
-  cloudEnabled,
   initialStatus,
 }) {
   const [status, setStatus] = useState(initialStatus || null);
@@ -113,7 +112,7 @@ export default function AntigravityToolCard({
     try {
       const keyToUse = selectedApiKey?.trim()
         || (apiKeys?.length > 0 ? apiKeys[0].key : null)
-        || (!cloudEnabled ? "sk_9router" : null);
+        || "sk_9router";
 
       const res = await fetch("/api/cli-tools/antigravity-mitm", {
         method: "POST",
@@ -333,7 +332,7 @@ export default function AntigravityToolCard({
                   </select>
                 ) : (
                   <span className="min-w-0 rounded bg-surface/40 px-2 py-2 text-xs text-text-muted sm:py-1.5">
-                    {cloudEnabled ? "No API keys - Create one in Keys page" : "sk_9router (default)"}
+                    {"sk_9router (default)"}
                   </span>
                 )}
               </div>

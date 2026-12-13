@@ -31,6 +31,46 @@ async function peekComboResponse(result, log) {
   return { outcome: peeked.outcome, finishReason: peeked.finishReason, timedOut: peeked.timedOut, response };
 }
 
+// Reasoning fields the per-attempt translation rewrites in place. handleComboChat
+// shares one body across model attempts, so a dropped effort on one member
+// (unsupported level) would otherwise poison every later attempt with an
+// empty intent. Snapshot the client's originals once and restore before each
+// attempt so every member sees the same client intent.
+const REASONING_FIELDS = ["reasoning_effort", "reasoning", "thinking", "output_config", "thinkingConfig", "enable_thinking", "thinking_budget"];
+
+function snapshotThinkingFields(body) {
+  if (!body || typeof body !== "object") return null;
+  const snap = {};
+  for (const f of REASONING_FIELDS) {
+    if (body[f] !== undefined) snap[f] = structuredClone(body[f]);
+  }
+  for (const [holder, key] of [[body.generationConfig, "generationConfig"], [body.request?.generationConfig, "requestGenerationConfig"], [body.params, "params"]]) {
+    if (holder && typeof holder === "object") snap[key] = structuredClone(holder);
+  }
+  if (!Object.keys(snap).length) return null;
+  return snap;
+}
+
+function restoreThinkingFields(body, snap) {
+  if (!snap || !body || typeof body !== "object") return;
+  for (const f of REASONING_FIELDS) {
+    if (snap[f] !== undefined) body[f] = structuredClone(snap[f]);
+    else delete body[f];
+  }
+  if (snap.generationConfig !== undefined) body.generationConfig = structuredClone(snap.generationConfig);
+  else if (body.generationConfig) delete body.generationConfig.thinkingConfig;
+  if (snap.requestGenerationConfig !== undefined && body.request?.generationConfig) {
+    body.request.generationConfig = structuredClone(snap.requestGenerationConfig);
+  } else if (body.request?.generationConfig) {
+    delete body.request.generationConfig.thinkingConfig;
+  }
+  if (snap.params !== undefined) body.params = structuredClone(snap.params);
+  else if (body.params && typeof body.params === "object") {
+    delete body.params.reasoning_effort;
+    delete body.params.thinking;
+  }
+}
+
 // Hard capabilities = input modalities; missing one drops request data (e.g. image
 // stripped). Must be prioritized. Soft (e.g. search) only degrades a feature.
 const HARD_CAPS = new Set(["vision", "pdf", "audioInput", "videoInput"]);
@@ -468,10 +508,12 @@ export async function handleComboChat({
   let earliestRetryAfter = null;
   let lastStatus = null;
   let requestScopedResult = null;
+  const thinkingSnapshot = snapshotThinkingFields(body);
 
   for (let i = 0; i < rotatedModels.length; i++) {
     const modelStr = rotatedModels[i];
     log.info("COMBO", `Trying model ${i + 1}/${rotatedModels.length}: ${modelStr}`);
+    restoreThinkingFields(body, thinkingSnapshot);
 
     try {
       const result = await handleSingleModel(body, modelStr);
