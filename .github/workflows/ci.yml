@@ -4,6 +4,11 @@ on:
   push:
     branches:
       - master
+    paths-ignore:
+      - .release-please-manifest.json
+      - CHANGELOG.md
+      - package.json
+      - cli/package.json
   pull_request:
 
 permissions:
@@ -12,6 +17,7 @@ permissions:
 jobs:
   lint-test:
     name: Lint and test
+    if: github.event_name == 'push' || github.head_ref != 'release-please--branches--master--components--6outer'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
