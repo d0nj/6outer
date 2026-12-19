@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.7](https://github.com/d0nj/6outer/compare/v0.6.6...v0.6.7) (2026-12-19)
+
+
+### Features
+
+* **providers:** add River Pilot OAuth provider with client fingerprint ([191c011](https://github.com/d0nj/6outer/commit/191c0111096e779aab2dc7f308d09ad01d8939af))
+
 ## [0.6.6](https://github.com/d0nj/6outer/compare/v0.6.5...v0.6.6) (2026-12-13)
 
 
