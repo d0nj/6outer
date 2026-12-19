@@ -744,6 +744,23 @@ export function parseQuotaData(provider, data) {
         }
         break;
 
+      case "river-pilot":
+        // River's /v1/account/limits reports percentage-only rolling windows
+        // (top-level windows plus optional per-model pools). Prefer remainingPercentage.
+        if (data.quotas) {
+          Object.entries(data.quotas).forEach(([name, quota]) => {
+            normalizedQuotas.push({
+              name,
+              used: quota.used || 0,
+              total: quota.total || 0,
+              resetAt: quota.resetAt || null,
+              remainingPercentage: quota.remainingPercentage,
+              unlimited: quota.unlimited,
+            });
+          });
+        }
+        break;
+
       case "kimi":
         // Weekly / Ratelimit from /v1/usages. Prefer remainingPercentage only.
         if (data.quotas) {

@@ -1,4 +1,8 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+
+const proxyFetchMock = vi.hoisted(() => vi.fn());
+vi.mock("../../open-sse/utils/proxyFetch.js", () => ({ proxyAwareFetch: proxyFetchMock }));
+
 import { RiverPilotExecutor } from "../../open-sse/executors/river-pilot.js";
 import { getExecutor, hasSpecializedExecutor } from "../../open-sse/executors/index.js";
 import { PROVIDERS, PROVIDER_OAUTH, PROVIDER_MODELS } from "../../open-sse/providers/index.js";
@@ -255,5 +259,69 @@ describe("river-pilot loopback proxy", () => {
     expect(session.codeVerifier).toBe("ver-1");
     clearRiverPilotSession("st-1");
     expect(getRiverPilotSessionStatus("st-1")).toBeNull();
+  });
+});
+
+describe("river-pilot quota", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("is listed as a usage-supported provider", async () => {
+    const { USAGE_SUPPORTED_PROVIDERS } = await import("../../src/shared/constants/providers.js");
+    expect(USAGE_SUPPORTED_PROVIDERS).toContain("river-pilot");
+  });
+
+  it("parses percentage windows and per-model pools, skipping the mirrored primary pool", async () => {
+    const { parseRiverPilotLimits } = await import("../../open-sse/services/usage/river-pilot.js");
+    const quotas = parseRiverPilotLimits({
+      windows: [
+        { id: "five_hour", label: "5-hour", used_percent: 25, remaining_percent: 75, resets_at: "2026-12-20T00:00:00Z" },
+      ],
+      pools: [
+        {
+          pool_key: "kimi",
+          label: "Kimi",
+          models: ["moonshotai/Kimi-K3.1-Pro"],
+          windows: [{ id: "weekly", label: "Weekly", used_percent: 25, remaining_percent: 75, resets_at: "2026-12-27T00:00:00Z" }],
+        },
+        {
+          pool_key: "other",
+          label: "Other models",
+          windows: [{ id: "weekly", label: "Weekly", used_percent: 10, remaining_percent: 90, resets_at: "2026-12-27T00:00:00Z" }],
+        },
+      ],
+      primary_pool_key: "kimi",
+    });
+    expect(quotas["5-hour"]).toMatchObject({ used: 25, total: 100, remainingPercentage: 75 });
+    expect(quotas["Kimi · Weekly"]).toBeUndefined();
+    expect(quotas["Other models · Weekly"]).toMatchObject({ used: 10, total: 100, remainingPercentage: 90 });
+  });
+
+  it("fetches limits with the River Pilot fingerprint headers", async () => {
+    const { getRiverPilotUsage } = await import("../../open-sse/services/usage/river-pilot.js");
+    proxyFetchMock.mockReset?.();
+    proxyFetchMock.mockClear();
+    proxyFetchMock.mockImplementation(async () => {
+      return new Response(JSON.stringify({
+        windows: [{ id: "weekly", label: "Weekly", used_percent: 40, remaining_percent: 60, resets_at: "2026-12-27T00:00:00Z" }],
+      }), { status: 200, headers: { "Content-Type": "application/json" } });
+    });
+    const result = await getRiverPilotUsage("tok-river");
+    const [url, opts] = proxyFetchMock.mock.calls.at(-1);
+    expect(url).toBe("https://services.river.ai/river-pilot/v1/account/limits");
+    expect(opts.headers.Authorization).toBe("Bearer tok-river");
+    expect(opts.headers["User-Agent"]).toBe(RIVER_PILOT_USER_AGENT);
+    expect(result.plan).toBe("River Pilot");
+    expect(result.quotas.Weekly).toMatchObject({ used: 40, total: 100, remainingPercentage: 60, unlimited: false });
+  });
+
+  it("normalizes into rows for the quota page", async () => {
+    const { parseQuotaData } = await import("../../src/app/(dashboard)/dashboard/usage/components/ProviderLimits/utils.js");
+    const rows = parseQuotaData("river-pilot", {
+      quotas: {
+        Weekly: { used: 40, total: 100, remainingPercentage: 60, resetAt: "2026-12-27T00:00:00Z", unlimited: false },
+      },
+    });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ name: "Weekly", used: 40, total: 100, remainingPercentage: 60 });
   });
 });

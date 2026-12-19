@@ -32,6 +32,7 @@ import { getZcodeUsage } from "./usage/zcode.js";
 import { getCommandCodeUsage } from "./usage/commandcode.js";
 import { getSyntheticUsage } from "./usage/synthetic.js";
 import { getAwsQuickUsage } from "./usage/awsquick.js";
+import { getRiverPilotUsage } from "./usage/river-pilot.js";
 import { getDeepRelayUsage } from "./usage/deeprelay.js";
 import { getOpenDesignUsage } from "./usage/opendesign.js";
 import {
@@ -90,6 +91,7 @@ const USAGE_HANDLERS = {
   // OAuth WorkOS JWT (workos: prefix) or plain ClinePass API key — same usage-limits URL.
   clinepass: (c) => getClinepassUsage(c.accessToken, c.apiKey, c.proxyOptions),
   awsquick: (c) => getAwsQuickUsage(c, c.proxyOptions),
+  "river-pilot": (c) => getRiverPilotUsage(c.accessToken, c.proxyOptions),
 };
 
 // Qoder intl/CN share one usage path: PATs must be exchanged to a job token

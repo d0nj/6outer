@@ -33,6 +33,9 @@ export default {
   authType: "oauth",
   authModes: ["oauth"],
   hasOAuth: true,
+  features: {
+    usage: true,
+  },
   thinkingConfig: {
     options: ["auto", "low", "high", "max"],
     defaultMode: "auto",
