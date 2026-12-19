@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.8](https://github.com/d0nj/6outer/compare/v0.6.7...v0.6.8) (2026-12-19)
+
+
+### Bug Fixes
+
+* **oauth:** expose River Pilot manual sign-in URL and callback input ([cadf8a9](https://github.com/d0nj/6outer/commit/cadf8a97a9865a8b2e0c417430fda931d6b42966))
+
 ## [0.6.7](https://github.com/d0nj/6outer/compare/v0.6.6...v0.6.7) (2026-12-19)
 
 
