@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.10](https://github.com/d0nj/6outer/compare/v0.6.9...v0.6.10) (2026-12-19)
+
+
+### Features
+
+* **river-pilot:** add data sharing consent toggle ([dabfa54](https://github.com/d0nj/6outer/commit/dabfa54ef9c588c4a2cb1fe499ce04806edcb612))
+
 ## [0.6.9](https://github.com/d0nj/6outer/compare/v0.6.8...v0.6.9) (2026-12-19)
 
 
