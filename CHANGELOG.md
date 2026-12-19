@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.9](https://github.com/d0nj/6outer/compare/v0.6.8...v0.6.9) (2026-12-19)
+
+
+### Features
+
+* **river-pilot:** add quota limits to usage page ([88f1cd3](https://github.com/d0nj/6outer/commit/88f1cd3fbf84f7d1c307122d7c7c0486c7d2bb64))
+
 ## [0.6.8](https://github.com/d0nj/6outer/compare/v0.6.7...v0.6.8) (2026-12-19)
 
 
