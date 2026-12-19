@@ -10,6 +10,7 @@ import { isOpenAICompatibleProvider, isAnthropicCompatibleProvider, AI_PROVIDERS
 import Select from "@/shared/components/Select";
 import AzureDeploymentPoolFields from "@/shared/components/AzureDeploymentPoolFields";
 import { getAzureDeploymentPool, parseAzureDeploymentNames } from "open-sse/providers/azureDeployment.js";
+import { RiverPilotSharingToggle } from "@/shared/components/RiverPilotSharingToggle";
 
 export default function EditConnectionModal({ isOpen, connection, proxyPools, onSave, onClose, onReconnect }) {
   const [formData, setFormData] = useState({
@@ -348,6 +349,10 @@ export default function EditConnectionModal({ isOpen, connection, proxyPools, on
               </label>
             </div>
           </div>
+        )}
+
+        {connection.provider === "river-pilot" && isOAuth && (
+          <RiverPilotSharingToggle key={connection.id} connection={connection} />
         )}
 
         {providerRegions && (

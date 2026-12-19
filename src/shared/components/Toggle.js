@@ -11,6 +11,7 @@ export default function Toggle({
   disabled = false,
   size = "md",
   className,
+  ariaLabel,
 }) {
   const sizes = {
     sm: { track: "w-8 h-4", thumb: "size-3", translate: "translate-x-4" },
@@ -34,7 +35,7 @@ export default function Toggle({
         type="button"
         role="switch"
         aria-checked={checked}
-        aria-label={label || title || description || "Toggle"}
+        aria-label={ariaLabel || label || title || description || "Toggle"}
         title={title}
         disabled={disabled}
         onClick={handleClick}
