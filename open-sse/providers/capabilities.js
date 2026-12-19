@@ -562,6 +562,14 @@ PROVIDER_CAPABILITIES["zcode"] = {
   "GLM-5-Turbo":   { reasoning: true, thinkingFormat: "claude-budget", thinkingCanDisable: true, contextWindow: 1000000, maxOutput: 128000 },
 };
 PROVIDER_CAPABILITIES.zc = PROVIDER_CAPABILITIES["zcode"];
+// River Pilot serves Kimi 3.1 Pro over its Responses gateway with a 1M window
+// and low/high/max effort.
+const RIVER_PILOT_KIMI = { vision: true, videoInput: true, reasoning: true, thinkingFormat: "openai", thinkingCanDisable: true, contextWindow: 1000000, maxOutput: 131072 };
+PROVIDER_CAPABILITIES["river-pilot"] = {
+  "moonshotai/Kimi-K3.1-Pro": RIVER_PILOT_KIMI,
+  "Kimi-K3.1-Pro": RIVER_PILOT_KIMI,
+};
+PROVIDER_CAPABILITIES.rp = PROVIDER_CAPABILITIES["river-pilot"];
 PROVIDER_CAPABILITIES.cx = PROVIDER_CAPABILITIES.codex;
 PROVIDER_CAPABILITIES.dv = PROVIDER_CAPABILITIES["devin-cli"];
 PROVIDER_CAPABILITIES.devin = PROVIDER_CAPABILITIES["devin-cli"];

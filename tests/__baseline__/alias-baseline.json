@@ -147,7 +147,12 @@
     "qwencloud": "qwencloud",
     "qwen-cloud": "qwencloud",
     "gaip": "google-ai-plan",
-    "google-ai-plan": "google-ai-plan"
+    "google-ai-plan": "google-ai-plan",
+    "rp": "river-pilot",
+    "river": "river-pilot",
+    "river-ai": "river-pilot",
+    "riverpilot": "river-pilot",
+    "river-pilot": "river-pilot"
   },
   "idToAlias": {
     "agnes": "agnes",
@@ -264,6 +269,7 @@
     "qoder-cn": "qdcn",
     "qwencloud": "qwencloud",
     "recraft": "recraft",
+    "river-pilot": "rp",
     "runcrate": "runcrate",
     "runwayml": "runwayml",
     "sambanova": "samba",
@@ -409,6 +415,7 @@
     "qianfan",
     "qwencloud",
     "recraft",
+    "rp",
     "runcrate",
     "runwayml",
     "samba",

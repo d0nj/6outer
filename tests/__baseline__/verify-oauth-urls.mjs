@@ -23,6 +23,7 @@ const resolved = {
     cline: PROVIDERS.cline?.tokenUrl,
     kimi: PROVIDERS.kimi?.tokenUrl,
     "google-ai-plan": PROVIDERS["google-ai-plan"]?.tokenUrl,
+    "river-pilot": PROVIDERS["river-pilot"]?.tokenUrl,
   },
   authUrls: {
     iflow: PROVIDERS.iflow?.authUrl,
@@ -33,6 +34,7 @@ const resolved = {
     kimi: PROVIDERS.kimi?.refreshUrl,
     xai: PROVIDERS.xai?.refreshUrl,
     "grok-cli": PROVIDERS["grok-cli"]?.tokenUrl,
+    "river-pilot": PROVIDERS["river-pilot"]?.refreshUrl || PROVIDERS["river-pilot"]?.tokenUrl,
   },
   clientIds: {
     claude: PROVIDERS.claude?.clientId,
@@ -41,6 +43,7 @@ const resolved = {
     kimi: PROVIDERS.kimi?.clientId,
     "google-ai-plan": PROVIDERS["google-ai-plan"]?.clientId,
     "grok-cli": PROVIDERS["grok-cli"]?.clientId,
+    "river-pilot": PROVIDERS["river-pilot"]?.clientId,
   },
 };
 const current = JSON.parse(JSON.stringify(resolved));

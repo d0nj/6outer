@@ -41,6 +41,7 @@ import { DevinCliExecutor } from "./devin-cli.js";
 import { ZCodeExecutor } from "./zcode.js";
 import { AWSQuickExecutor } from "./awsquick.js";
 import { MistralExecutor } from "./mistral.js";
+import { RiverPilotExecutor } from "./river-pilot.js";
 
 const executors = {
   antigravity: new AntigravityExecutor(),
@@ -100,6 +101,8 @@ const executors = {
   brx: new BedrockExecutor("bedrock-xai"), // Alias for bedrock-xai
   awsquick: new AWSQuickExecutor(),
   awsq: new AWSQuickExecutor(),
+  "river-pilot": new RiverPilotExecutor(),
+  rp: new RiverPilotExecutor(),
 };
 
 const defaultCache = new Map();
@@ -154,3 +157,4 @@ export { DevinCliExecutor } from "./devin-cli.js";
 export { ZCodeExecutor } from "./zcode.js";
 export { AWSQuickExecutor } from "./awsquick.js";
 export { MistralExecutor } from "./mistral.js";
+export { RiverPilotExecutor } from "./river-pilot.js";

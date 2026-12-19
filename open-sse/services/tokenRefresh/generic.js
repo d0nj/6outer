@@ -1,5 +1,6 @@
 import { PROVIDERS, PROVIDER_OAUTH } from "../../config/providers.js";
 import { OAUTH_ENDPOINTS, buildKimiHeaders } from "../../config/appConstants.js";
+import { riverPilotDeviceName } from "../../config/riverPilot.js";
 import { dedupRefresh } from "./dedup.js";
 
 // Per-provider refresh variants for the generic path. Keys not listed fall back
@@ -152,4 +153,59 @@ export async function refreshIflowToken(refreshToken, log) {
 // GitHub: optional client_secret. Delegate to refreshAccessToken("github", ...).
 export async function refreshGitHubToken(refreshToken, log) {
   return refreshAccessToken("github", refreshToken, {}, log);
+}
+
+// River Pilot: form-encoded public-client refresh, with the device_name the
+// desktop sends because River's metadata advertises RFC 8693 token exchange.
+export async function refreshRiverPilotToken(refreshToken, credentials, log) {
+  if (!refreshToken) return null;
+  const config = PROVIDERS["river-pilot"] || {};
+  const oauth = PROVIDER_OAUTH["river-pilot"] || {};
+  const tokenUrl = oauth.refreshUrl || oauth.tokenUrl || config.refreshUrl || config.tokenUrl;
+  if (!tokenUrl) {
+    log?.warn?.("TOKEN_REFRESH", "No refresh URL configured for provider: river-pilot");
+    return null;
+  }
+  return dedupRefresh("river-pilot", refreshToken, async () => {
+    try {
+      const response = await fetch(tokenUrl, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+          Accept: "application/json",
+        },
+        body: new URLSearchParams({
+          grant_type: "refresh_token",
+          refresh_token: refreshToken,
+          client_id: config.clientId || oauth.clientId || "river-pilot",
+          device_name: credentials?.providerSpecificData?.deviceName || riverPilotDeviceName(),
+        }),
+        signal: AbortSignal.timeout(30000),
+      });
+      const data = await response.json().catch(() => null);
+      if (!response.ok || data?.error) {
+        if (response.status === 400 && data?.error === "invalid_grant") {
+          log?.warn?.("TOKEN_REFRESH", "River Pilot refresh token rejected — sign-in gone");
+          return { error: "invalid_grant" };
+        }
+        log?.error?.("TOKEN_REFRESH", "Failed to refresh River Pilot token", {
+          status: response.status,
+          error: data?.error || `HTTP ${response.status}`,
+        });
+        return null;
+      }
+      if (!data?.access_token) {
+        log?.error?.("TOKEN_REFRESH", "River Pilot refresh returned no access_token");
+        return null;
+      }
+      return {
+        accessToken: data.access_token,
+        refreshToken: data.refresh_token || refreshToken,
+        expiresIn: data.expires_in,
+      };
+    } catch (error) {
+      log?.error?.("TOKEN_REFRESH", `Error refreshing River Pilot token: ${error.message}`);
+      return null;
+    }
+  }, log);
 }

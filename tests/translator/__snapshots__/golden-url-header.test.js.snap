@@ -1708,6 +1708,28 @@ exports[`GOLDEN buildHeaders (default executor providers) > qwencloud → header
 }
 `;
 
+exports[`GOLDEN buildHeaders (default executor providers) > river-pilot → headers (apiKey / oauth) 1`] = `
+{
+  "apiKey": {
+    "Accept": "text/event-stream",
+    "Authorization": "Bearer <TOK>",
+    "Content-Type": "application/json",
+    "User-Agent": "river-pilot/261219-33c0303f",
+  },
+  "nonStream": {
+    "Authorization": "Bearer <TOK>",
+    "Content-Type": "application/json",
+    "User-Agent": "river-pilot/261219-33c0303f",
+  },
+  "oauth": {
+    "Accept": "text/event-stream",
+    "Authorization": "Bearer <TOK>",
+    "Content-Type": "application/json",
+    "User-Agent": "river-pilot/261219-33c0303f",
+  },
+}
+`;
+
 exports[`GOLDEN buildHeaders (default executor providers) > runcrate → headers (apiKey / oauth) 1`] = `
 {
   "apiKey": {
@@ -2567,6 +2589,13 @@ exports[`GOLDEN buildUrl (default executor providers) > qwencloud → url (strea
 {
   "nonStream": "https://token-plan.maas.qwencloudapi.com/compatible-mode/v1/chat/completions",
   "stream": "https://token-plan.maas.qwencloudapi.com/compatible-mode/v1/chat/completions",
+}
+`;
+
+exports[`GOLDEN buildUrl (default executor providers) > river-pilot → url (stream + non-stream) 1`] = `
+{
+  "nonStream": "https://services.river.ai/river-pilot/v1/responses",
+  "stream": "https://services.river.ai/river-pilot/v1/responses",
 }
 `;
 

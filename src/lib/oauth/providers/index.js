@@ -37,6 +37,7 @@ import nous from "./nous.js";
 import zcode from "./zcode.js";
 import awsquick from "./awsquick.js";
 import opencodeConsole from "./opencode-console.js";
+import riverPilot from "./river-pilot.js";
 
 // Provider configurations
 const PROVIDERS = {
@@ -75,6 +76,7 @@ const PROVIDERS = {
   // Go and Zen bill through the same OpenCode Console account.
   "opencode-go": opencodeConsole,
   "opencode-zen": opencodeConsole,
+  "river-pilot": riverPilot,
 };
 
 export { PROVIDERS };

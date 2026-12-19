@@ -10,6 +10,7 @@ export {
   classifyOAuthRefreshError,
   refreshIflowToken,
   refreshGitHubToken,
+  refreshRiverPilotToken,
 } from "./generic.js";
 export {
   refreshClineToken,

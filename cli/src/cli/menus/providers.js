@@ -25,6 +25,7 @@ const FALLBACK_PROVIDERS = [
   { id: "glm", alias: "glm", name: "Zai GLM Coding", authTypes: ["oauth", "apikey"] },
   { id: "awsquick", alias: "awsq", name: "AWS Quick", authTypes: ["oauth"] },
   { id: "zcode", alias: "zc", name: "ZCode (Z.ai)", authTypes: ["oauth"] },
+  { id: "river-pilot", alias: "rp", name: "River Pilot", authTypes: ["oauth"] },
   { id: "zed", alias: "zd", name: "Zed", authTypes: ["oauth"] },
   { id: "openrouter", alias: "openrouter", name: "OpenRouter", authTypes: ["apikey"] },
   { id: "minimax", alias: "minimax", name: "Minimax Coding", authTypes: ["apikey"] },
@@ -39,6 +40,7 @@ const FALLBACK_ALIASES = {
   gitlab: "gitlab", "codebuddy-cn": "cb", "codebuddy-intl": "cbai", kimchi: "kimchi",
   "grok-cli": "grok-cli", trae: "trae", windsurf: "windsurf", opencode: "oc",
   "opencode-go": "ocg", "opencode-zen": "ocz", xai: "xai",
+  "river-pilot": "rp", river: "rp",
 };
 
 const CUSTOM_PROVIDER_PREFIXES = ["openai-compatible-", "anthropic-compatible-", "custom-embedding-"];

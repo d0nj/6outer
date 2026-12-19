@@ -1,0 +1,77 @@
+import {
+  RIVER_PILOT_AUTHORIZE_URL,
+  RIVER_PILOT_CALLBACK_PATH,
+  RIVER_PILOT_CLIENT_ID,
+  RIVER_PILOT_ISSUER,
+  RIVER_PILOT_METADATA_URL,
+  RIVER_PILOT_MODELS_URL,
+  RIVER_PILOT_REFRESH_URL,
+  RIVER_PILOT_RESPONSES_URL,
+  RIVER_PILOT_REVOKE_URL,
+  RIVER_PILOT_TOKEN_URL,
+  RIVER_PILOT_USER_AGENT,
+} from "../../config/riverPilot.js";
+
+export default {
+  id: "river-pilot",
+  priority: 15,
+  alias: "rp",
+  aliases: ["river", "river-ai", "riverpilot"],
+  uiAlias: "rp",
+  display: {
+    name: "River Pilot",
+    icon: "water_drop",
+    color: "#183584",
+    textIcon: "RP",
+    website: "https://www.river.ai/pilot",
+    notice: {
+      text: "Sign in with your River account. Includes Kimi 3.1 Pro through River's launch offer.",
+      signupUrl: "https://www.river.ai/pilot",
+    },
+  },
+  category: "oauth",
+  authType: "oauth",
+  authModes: ["oauth"],
+  hasOAuth: true,
+  thinkingConfig: {
+    options: ["auto", "low", "high", "max"],
+    defaultMode: "auto",
+  },
+  transport: {
+    baseUrl: RIVER_PILOT_RESPONSES_URL,
+    format: "openai-responses",
+    forceStream: true,
+    thinkingFormat: "openai-responses",
+    headers: {
+      "User-Agent": RIVER_PILOT_USER_AGENT,
+    },
+    auth: {
+      combined: true,
+      header: "Authorization",
+      scheme: "bearer",
+    },
+    modelsUrl: RIVER_PILOT_MODELS_URL,
+    usage: {
+      url: `${RIVER_PILOT_ISSUER}/v1/account/limits`,
+      sharingUrl: `${RIVER_PILOT_ISSUER}/v1/account/sharing`,
+      offerUrl: `${RIVER_PILOT_ISSUER}/v1/offer`,
+    },
+  },
+  models: [
+    { id: "moonshotai/Kimi-K3.1-Pro", name: "Kimi 3.1 Pro", contextLength: 1000000, maxOutputTokens: 131072 },
+  ],
+  passthroughModels: true,
+  oauth: {
+    issuer: RIVER_PILOT_ISSUER,
+    metadataUrl: RIVER_PILOT_METADATA_URL,
+    clientId: RIVER_PILOT_CLIENT_ID,
+    authorizeUrl: RIVER_PILOT_AUTHORIZE_URL,
+    tokenUrl: RIVER_PILOT_TOKEN_URL,
+    refreshUrl: RIVER_PILOT_REFRESH_URL,
+    revokeUrl: RIVER_PILOT_REVOKE_URL,
+    codeChallengeMethod: "S256",
+    callbackPath: RIVER_PILOT_CALLBACK_PATH,
+    refreshLeadMs: 60000,
+    tokenExchange: true,
+  },
+};

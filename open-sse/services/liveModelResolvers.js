@@ -4,6 +4,7 @@ import { resolveQoderModels, routableQoderModels } from "./qoderModels.js";
 import { resolveCopilotModels } from "./copilotModels.js";
 import { resolveClinepassModels, resolveClineModels } from "./clinepassModels.js";
 import { resolveGrokCliModels } from "./grokCliModels.js";
+import { fetchRiverPilotModels } from "./riverPilotModels.js";
 import { resolveCursorModels } from "./cursorModels.js";
 import { resolveCommandCodeModels } from "./commandcodeModels.js";
 import { resolveMiniMaxModels } from "./minimaxModels.js";
@@ -220,6 +221,21 @@ const liveModelResolvers = {
     const result = await resolveCommandCodeModels();
     if (!result?.models?.length) return null;
     return { models: result.models.map(({ id, name }) => ({ id, name })) };
+  },
+  "river-pilot": async (conn, ctx) => {
+    const result = await fetchRiverPilotModels({
+      ...conn,
+      providerSpecificData: conn.providerSpecificData || {},
+    }, {
+      log: console,
+      onCredentialsRefreshed: async (refreshed) => {
+        await ctx.updateProviderCredentials?.(conn.id, {
+          ...refreshed,
+          existingProviderSpecificData: conn.providerSpecificData || {},
+        });
+      },
+    });
+    return result.models?.length ? { models: result.models } : null;
   },
 };
 

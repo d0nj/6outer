@@ -10,6 +10,7 @@ import { resolveKiroModels } from "open-sse/services/kiroModels.js";
 import { resolveKimchiModels } from "open-sse/services/kimchiModels.js";
 import { resolveQoderModels } from "open-sse/services/qoderModels.js";
 import { resolveGrokCliModels } from "open-sse/services/grokCliModels.js";
+import { fetchRiverPilotModels } from "open-sse/services/riverPilotModels.js";
 import { resolveConnectionProxyConfig } from "@/lib/network/connectionProxy";
 import { resolveCursorModels } from "open-sse/services/cursorModels.js";
 import {
@@ -694,6 +695,27 @@ const PROVIDER_MODELS_CONFIG = {
       parseFn: parseGeminiCliModels,
       errorLabel: "Failed to fetch Gemini CLI models"
     })
+  },
+  "river-pilot": {
+    customResolver: async (connection) => {
+      const result = await fetchRiverPilotModels({
+        ...connection,
+        providerSpecificData: connection.providerSpecificData || {},
+      }, {
+        log: console,
+        onCredentialsRefreshed: async (refreshed) => {
+          await updateProviderCredentials(connection.id, {
+            ...refreshed,
+            existingProviderSpecificData: connection.providerSpecificData || {},
+          });
+        },
+      });
+      if (result.models?.length) return { models: result.models };
+      return {
+        models: getStaticProviderModels("river-pilot"),
+        warning: result.warning || "River Pilot returned no live models; falling back to static catalog.",
+      };
+    },
   },
   "grok-cli": {
     customResolver: async (connection) => {

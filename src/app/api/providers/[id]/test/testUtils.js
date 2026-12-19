@@ -11,6 +11,7 @@ import { resolveOllamaLocalHost, PROVIDERS } from "open-sse/config/providers.js"
 import { proxyAwareFetch } from "open-sse/utils/proxyFetch.js";
 import { buildKiroIdentityHeaders } from "open-sse/shared/kiroIdentity.js";
 import { GROK_CLI_PAGER_USER_AGENT, GROK_CLI_VERSION } from "open-sse/config/grokCli.js";
+import { RIVER_PILOT_MODELS_URL, RIVER_PILOT_USER_AGENT } from "open-sse/config/riverPilot.js";
 import {
   NOUS_CHAT_COMPLETIONS_URL,
   NOUS_VALIDATION_MODEL,
@@ -211,6 +212,14 @@ const OAUTH_TEST_CONFIG = {
     extraHeaders: { Accept: "application/json", "User-Agent": OPENCODE_CONSOLE_CONFIG.userAgent },
     refreshable: true,
   },
+  "river-pilot": {
+    url: RIVER_PILOT_MODELS_URL,
+    method: "GET",
+    authHeader: "Authorization",
+    authPrefix: "Bearer ",
+    extraHeaders: { Accept: "*/*", "User-Agent": RIVER_PILOT_USER_AGENT },
+    refreshable: true,
+  },
 };
 
 /**
@@ -354,7 +363,8 @@ async function refreshOAuthToken(connection) {
       provider === "xai" ||
       provider === "nous" ||
       provider === "opencode-go" ||
-      provider === "opencode-zen"
+      provider === "opencode-zen" ||
+      provider === "river-pilot"
     ) {
       return await refreshProviderCredentials(provider, connection, console);
     }

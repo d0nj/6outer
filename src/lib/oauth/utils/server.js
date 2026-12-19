@@ -1,6 +1,6 @@
 import http from "http";
 import { URL } from "url";
-import { TRAE_CONFIG, WINDSURF_CONFIG, ZED_HOSTED_CONFIG } from "../constants/oauth.js";
+import { RIVER_PILOT_CONFIG, TRAE_CONFIG, WINDSURF_CONFIG, ZED_HOSTED_CONFIG } from "../constants/oauth.js";
 import { claimCodexAttempt, completeCodexAttempt, failCodexAttempt, getCodexAttempt, clearCodexAttempt } from "./codexAttempts.js";
 import { claimChatGPTAttempt, completeChatGPTAttempt, failChatGPTAttempt } from "./chatgptAttempts.js";
 
@@ -1146,3 +1146,144 @@ export function stopXiaomiMimoProxy() {
   xiaomiMimoSessions.clear();
 }
 
+
+// ───────────────────────────────────────────────────────────────────────────
+// River Pilot dynamic-port loopback proxy. RFC 8252 redirect:
+// http://127.0.0.1:<port>/auth/callback. Mirrors the desktop OAuth driver:
+// S256 PKCE, state check, RFC 9207 issuer check, and device_name on the token
+// exchange because River's metadata advertises RFC 8693 token exchange.
+// ───────────────────────────────────────────────────────────────────────────
+
+let riverPilotProxyServer = null;
+let riverPilotProxyTimeout = null;
+let riverPilotProxyPort = null;
+const riverPilotSessions = new Map();
+const RIVER_PILOT_PROXY_TIMEOUT_MS = 600000;
+
+export function registerRiverPilotSession({ state, codeVerifier }) {
+  if (!state || !codeVerifier || !riverPilotProxyPort) return false;
+  riverPilotSessions.set(state, {
+    state,
+    codeVerifier,
+    redirectUri: `http://127.0.0.1:${riverPilotProxyPort}${RIVER_PILOT_CONFIG.callbackPath || "/auth/callback"}`,
+    status: "pending",
+    createdAt: Date.now(),
+  });
+  return true;
+}
+
+export function getRiverPilotSessionStatus(state) {
+  return riverPilotSessions.get(state) || null;
+}
+
+export function clearRiverPilotSession(state) {
+  if (state) riverPilotSessions.delete(state);
+}
+
+export function startRiverPilotProxy() {
+  return new Promise((resolve) => {
+    const callbackPath = RIVER_PILOT_CONFIG.callbackPath || "/auth/callback";
+    if (riverPilotProxyServer) {
+      resolve({ success: true, port: riverPilotProxyPort, callbackUrl: `http://127.0.0.1:${riverPilotProxyPort}${callbackPath}` });
+      return;
+    }
+    const server = http.createServer(async (req, res) => {
+      if (!isLoopbackOrigin(req.headers.origin)) {
+        res.writeHead(403, { "Content-Type": "text/html; charset=utf-8" });
+        res.end(renderCodexResultPage(false, "Cross-origin callback rejected"));
+        return;
+      }
+      const url = new URL(req.url, "http://127.0.0.1");
+      if (url.pathname !== callbackPath) {
+        res.writeHead(404);
+        res.end("Not found");
+        return;
+      }
+      const state = url.searchParams.get("state") || "";
+      const session = state ? riverPilotSessions.get(state) : null;
+      const fail = (message, status = 200) => {
+        if (session) {
+          session.status = "error";
+          session.error = message;
+        }
+        res.writeHead(status, { "Content-Type": "text/html; charset=utf-8" });
+        res.end(renderCodexResultPage(false, message));
+      };
+      if (!session) {
+        res.writeHead(400, { "Content-Type": "text/html; charset=utf-8" });
+        res.end(renderCodexResultPage(false, "This address isn't the one River Pilot is waiting on. Return to the browser tab where you started signing in."));
+        return;
+      }
+      const errorParam = url.searchParams.get("error");
+      if (errorParam) {
+        fail(url.searchParams.get("error_description") || `River Pilot sign-in was not approved (${errorParam}).`);
+        return;
+      }
+      const code = url.searchParams.get("code");
+      const iss = url.searchParams.get("iss");
+      if (!code) {
+        fail("River Pilot sign-in returned no authorization code.");
+        return;
+      }
+      if (iss !== RIVER_PILOT_CONFIG.issuer) {
+        fail("The sign-in answer came from another issuer. Try again.");
+        return;
+      }
+      try {
+        const { exchangeTokens } = await import("../providers.js");
+        const { createProviderConnection } = await import("@/models");
+        const tokenData = await exchangeTokens("river-pilot", code, session.redirectUri, session.codeVerifier, state);
+        const connection = await createProviderConnection({
+          provider: "river-pilot",
+          authType: "oauth",
+          ...tokenData,
+          expiresAt: tokenData.expiresIn
+            ? new Date(Date.now() + tokenData.expiresIn * 1000).toISOString()
+            : null,
+          testStatus: "active",
+        });
+        session.status = "done";
+        session.connectionId = connection.id;
+        session.email = connection.email;
+        res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+        res.end(renderCodexResultPage(true, "River Pilot received. You can close this window."));
+      } catch (err) {
+        fail(err.message || "River Pilot sign-in failed.");
+      } finally {
+        stopRiverPilotProxy();
+      }
+    });
+    server.on("error", (err) => resolve({ success: false, reason: err.message }));
+    server.listen(0, "127.0.0.1", () => {
+      riverPilotProxyServer = server;
+      riverPilotProxyPort = server.address().port;
+      riverPilotProxyTimeout = setTimeout(() => {
+        for (const session of riverPilotSessions.values()) {
+          if (session.status === "pending") {
+            session.status = "error";
+            session.error = "Authentication timeout";
+          }
+        }
+        stopRiverPilotProxy();
+      }, RIVER_PILOT_PROXY_TIMEOUT_MS);
+      if (riverPilotProxyTimeout.unref) riverPilotProxyTimeout.unref();
+      resolve({
+        success: true,
+        port: riverPilotProxyPort,
+        callbackUrl: `http://127.0.0.1:${riverPilotProxyPort}${callbackPath}`,
+      });
+    });
+  });
+}
+
+export function stopRiverPilotProxy() {
+  if (riverPilotProxyTimeout) {
+    clearTimeout(riverPilotProxyTimeout);
+    riverPilotProxyTimeout = null;
+  }
+  if (riverPilotProxyServer) {
+    riverPilotProxyServer.close();
+    riverPilotProxyServer = null;
+  }
+  riverPilotProxyPort = null;
+}

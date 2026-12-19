@@ -50,6 +50,9 @@ const MUSE_WONDER_LEVELS = ["none", "minimal", "low", "medium", "high", "xhigh",
 const AG_CLAUDE_5_5_LEVELS = ["low", "medium", "high", "max"];
 // Model-name pattern overrides (glob, first match wins) — more precise than format default.
 const PATTERN_THINKING = [
+  // River Pilot advertises low/high/max for the open-weights models it serves.
+  { provider: "river-pilot", pattern: "*", levels: ["low", "high", "max"] },
+  { provider: "rp", pattern: "*", levels: ["low", "high", "max"] },
   // ZCode start-plan GLM tiers (Anthropic Messages wire): effort is emitted as
   // output_config.effort. 5.3 line serves low|high|max and cannot disable;
   // 5.2 serves none|high|max and can stop thinking.

@@ -42,6 +42,11 @@ import {
   registerXiaomiMimoSession,
   getXiaomiMimoSessionStatus,
   clearXiaomiMimoSession,
+  startRiverPilotProxy,
+  stopRiverPilotProxy,
+  registerRiverPilotSession,
+  getRiverPilotSessionStatus,
+  clearRiverPilotSession,
 } from "@/lib/oauth/utils/server";
 import { detectIdeInstalled } from "@/lib/oauth/utils/ideDetect";
 import { generatePKCE, generateState } from "@/lib/oauth/utils/pkce";
@@ -276,6 +281,10 @@ export async function GET(request, { params }) {
         const result = await startXiaomiMimoProxy();
         return NextResponse.json(result);
       }
+      if (provider === "river-pilot") {
+        const result = await startRiverPilotProxy();
+        return NextResponse.json(result);
+      }
       if (provider === "awsquick") {
         const result = await startAwsQuickProxy();
         let serverSide = false;
@@ -329,7 +338,8 @@ export async function GET(request, { params }) {
       else if (provider === "xai") session = getXaiSessionStatus(state);
       else if (provider === "awsquick") session = getAwsQuickSessionStatus(state);
       else if (provider === "xiaomi-mimo") session = getXiaomiMimoSessionStatus(state);
-      else return NextResponse.json({ error: "Poll only supported for xai/awsquick/trae/windsurf/zed/xiaomi-mimo" }, { status: 400 });
+      else if (provider === "river-pilot") session = getRiverPilotSessionStatus(state);
+      else return NextResponse.json({ error: "Poll only supported for xai/awsquick/trae/windsurf/zed/xiaomi-mimo/river-pilot" }, { status: 400 });
       if (!session) return NextResponse.json({ status: "unknown" });
       if (session.status === "done" || session.status === "error") {
         const payload = { ...session };
@@ -348,6 +358,7 @@ export async function GET(request, { params }) {
         else if (provider === "zed") clearZedSession(state);
         else if (provider === "xai") clearXaiSession(state);
         else if (provider === "awsquick") clearAwsQuickSession(state);
+        else if (provider === "river-pilot") clearRiverPilotSession(state);
         return NextResponse.json(payload);
       }
       return NextResponse.json({ status: session.status });
@@ -362,7 +373,8 @@ export async function GET(request, { params }) {
       else if (provider === "chatgpt") { const attemptState = searchParams.get("state"); if (attemptState) cancelChatGPTAttempt(attemptState); }
       else if (provider === "codex") { const attemptState = searchParams.get("state"); if (attemptState) cancelCodexAttempt(attemptState); }
       else if (provider === "xiaomi-mimo") stopXiaomiMimoProxy();
-      else return NextResponse.json({ error: "Proxy only supported for codex/xai/awsquick/trae/windsurf/zed/xiaomi-mimo" }, { status: 400 });
+      else if (provider === "river-pilot") stopRiverPilotProxy();
+      else return NextResponse.json({ error: "Proxy only supported for codex/xai/awsquick/trae/windsurf/zed/xiaomi-mimo/river-pilot" }, { status: 400 });
       return NextResponse.json({ success: true });
     }
 
@@ -511,7 +523,8 @@ export async function POST(request, { params }) {
       if (provider === "trae") ok = registerTraeSession({ state });
       else if (provider === "windsurf") ok = registerWindsurfSession({ state });
       else if (provider === "zed") ok = registerZedSession({ state, codeVerifier: body?.codeVerifier, systemId: body?.systemId });
-      else return NextResponse.json({ error: "register-session only supported for trae/windsurf/zed" }, { status: 400 });
+      else if (provider === "river-pilot") ok = registerRiverPilotSession({ state, codeVerifier: body?.codeVerifier });
+      else return NextResponse.json({ error: "register-session only supported for trae/windsurf/zed/river-pilot" }, { status: 400 });
       return NextResponse.json({ success: ok });
     }
 

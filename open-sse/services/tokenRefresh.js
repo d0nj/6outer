@@ -14,6 +14,7 @@ import {
   refreshAwsQuickToken,
   refreshIflowToken,
   refreshGitHubToken,
+  refreshRiverPilotToken,
   refreshCopilotToken,
   refreshCodebuddyToken,
   refreshCodebuddyIntlToken,
@@ -40,6 +41,7 @@ export {
   refreshAwsQuickToken,
   refreshIflowToken,
   refreshGitHubToken,
+  refreshRiverPilotToken,
   refreshCopilotToken,
   refreshCodebuddyToken,
   refreshCodebuddyIntlToken,
@@ -179,6 +181,7 @@ const REFRESH_HANDLERS = {
   // Go and Zen share the OpenCode Console device grant + token pair.
   "opencode-go": (c, log) => refreshOpencodeToken(c.refreshToken, log),
   "opencode-zen": (c, log) => refreshOpencodeToken(c.refreshToken, log),
+  "river-pilot": (c, log) => refreshRiverPilotToken(c.refreshToken, c, log),
   vertex: vertexRefreshHandler,
   "vertex-partner": vertexRefreshHandler
 };

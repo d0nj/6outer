@@ -4,7 +4,7 @@ const { clearScreen } = require("./display");
 
 // Provider alias order: OAuth first, then Free, then API Key
 const PROVIDER_ALIAS_ORDER = [
-  "cc", "ag", "cx", "if", "qw", "gc", "gh", "kr", "oc",
+  "cc", "ag", "cx", "if", "qw", "gc", "gh", "kr", "rp", "oc",
   "openrouter", "glm", "kimi", "minimax", "openai", "anthropic", "gemini"
 ];
 
@@ -18,6 +18,7 @@ const PROVIDER_ALIAS_NAMES = {
   gc: "Gemini CLI",
   gh: "GitHub Copilot",
   kr: "Kiro AI",
+  rp: "River Pilot",
   oc: "OpenCode Free",
   opencode: "OpenCode Free",
   openrouter: "OpenRouter",
@@ -54,6 +55,7 @@ const PROVIDER_ID_TO_ALIAS = {
   opencode: "oc",
   "opencode-go": "ocg",
   "opencode-zen": "ocz",
+  "river-pilot": "rp",
 };
 
 // Providers usable without stored credentials
