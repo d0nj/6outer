@@ -19,7 +19,7 @@ const riverPilot = {
     }
     return `${config.authorizeUrl}?${params.toString()}`;
   },
-  exchangeToken: async (config, code, redirectUri, codeVerifier) => {
+  exchangeToken: async (config, code, redirectUri, codeVerifier, state) => {
     let authCode = String(code || "").trim();
     if (authCode.includes("://") || authCode.includes("?")) {
       const parsed = new URL(authCode);
@@ -27,6 +27,8 @@ const riverPilot = {
       if (callbackError) throw new Error(parsed.searchParams.get("error_description") || callbackError);
       const iss = parsed.searchParams.get("iss");
       if (iss && iss !== config.issuer) throw new Error("The sign-in answer came from another issuer. Try again.");
+      const callbackState = parsed.searchParams.get("state");
+      if (callbackState && state && callbackState !== state) throw new Error("This callback URL belongs to a different sign-in. Start again.");
       authCode = parsed.searchParams.get("code") || authCode;
     }
     const form = new URLSearchParams({

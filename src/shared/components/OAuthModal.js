@@ -1047,32 +1047,53 @@ export default function OAuthModal({ isOpen, provider, providerInfo, onSuccess, 
               </div>
             )}
 
-            {authMode === "browser" && (
-              <>
+            {authMode === "browser" && (step === "waiting" || step === "input") && (
+              <div className="space-y-4">
                 {step === "waiting" && (
                   <div className="flex items-center gap-2 px-3 py-2 border border-border rounded-lg bg-sidebar/50">
                     <span className="material-symbols-outlined text-base text-primary animate-spin">progress_activity</span>
                     <span className="text-sm">Waiting for browser authorization…</span>
                   </div>
                 )}
-                {step === "input" && (
-                  <div className="space-y-3">
-                    <p className="text-sm text-text-muted">
-                      Popup was blocked. After authorizing in the browser, paste the full callback URL here:
-                    </p>
-                    <Input
-                      value={callbackUrl}
-                      onChange={(e) => setCallbackUrl(e.target.value)}
-                      placeholder="http://127.0.0.1:.../callback?..."
-                      className="font-mono text-xs"
-                    />
+                {authData?.authUrl && (
+                  <div>
+                    <p className="text-sm font-medium mb-2">Step 1: Open this sign-in URL in your browser</p>
                     <div className="flex gap-2">
-                      <Button onClick={handleManualSubmit} fullWidth disabled={!callbackUrl}>Connect</Button>
-                      <Button onClick={handleClose} variant="ghost" fullWidth>Cancel</Button>
+                      <Input value={authData.authUrl} readOnly className="flex-1 font-mono text-xs" />
+                      <Button
+                        variant="secondary"
+                        icon={copied === "auth_url" ? "check" : "content_copy"}
+                        onClick={() => copy(authData.authUrl, "auth_url")}
+                      >
+                        Copy
+                      </Button>
+                      <Button
+                        variant="secondary"
+                        icon="open_in_new"
+                        onClick={() => window.open(authData.authUrl, "_blank", "noopener,noreferrer")}
+                      >
+                        Open
+                      </Button>
                     </div>
                   </div>
                 )}
-              </>
+                <div>
+                  <p className="text-sm font-medium mb-2">Step 2: Paste the callback URL here</p>
+                  <p className="text-xs text-text-muted mb-2">
+                    After authorizing, copy the full callback URL from your browser (it contains code=..., state=..., and iss=...).
+                  </p>
+                  <Input
+                    value={callbackUrl}
+                    onChange={(e) => setCallbackUrl(e.target.value)}
+                    placeholder="http://127.0.0.1:.../auth/callback?code=...&state=...&iss=..."
+                    className="font-mono text-xs"
+                  />
+                </div>
+                <div className="flex gap-2">
+                  <Button onClick={handleManualSubmit} fullWidth disabled={!callbackUrl}>Connect</Button>
+                  <Button onClick={handleClose} variant="ghost" fullWidth>Cancel</Button>
+                </div>
+              </div>
             )}
 
             {authMode === "paste-token" && PASTE_TOKEN_PROVIDERS[provider] && (

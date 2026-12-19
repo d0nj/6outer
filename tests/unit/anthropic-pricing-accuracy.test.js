@@ -1,13 +1,14 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { closeAdapterForTests } from "@/lib/db/driver.js";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-// catalogOverride reads DATA_DIR at import time.
+// dataDir/catalogOverride read DATA_DIR at import time, so the env must be set
+// before any module that reaches dataDir.js is loaded (including db/driver.js).
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "9r-pricing-"));
 process.env.DATA_DIR = dataDir;
 const catalogFile = path.join(dataDir, "model-catalog.json");
+const { closeAdapterForTests } = await import("@/lib/db/driver.js");
 
 const { getPricingForModel, calculateCostFromTokens } = await import("../../open-sse/providers/pricing.js");
 const { canonicalizeUsage, extractUsage, mergeUsage } = await import("../../open-sse/utils/usageTracking.js");
