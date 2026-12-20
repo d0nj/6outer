@@ -1714,18 +1714,18 @@ exports[`GOLDEN buildHeaders (default executor providers) > river-pilot → head
     "Accept": "text/event-stream",
     "Authorization": "Bearer <TOK>",
     "Content-Type": "application/json",
-    "User-Agent": "river-pilot/261219-33c0303f",
+    "User-Agent": "river-pilot/261220-e6e841b4",
   },
   "nonStream": {
     "Authorization": "Bearer <TOK>",
     "Content-Type": "application/json",
-    "User-Agent": "river-pilot/261219-33c0303f",
+    "User-Agent": "river-pilot/261220-e6e841b4",
   },
   "oauth": {
     "Accept": "text/event-stream",
     "Authorization": "Bearer <TOK>",
     "Content-Type": "application/json",
-    "User-Agent": "river-pilot/261219-33c0303f",
+    "User-Agent": "river-pilot/261220-e6e841b4",
   },
 }
 `;

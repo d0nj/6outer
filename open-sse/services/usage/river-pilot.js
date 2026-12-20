@@ -72,7 +72,7 @@ export async function getRiverPilotUsage(accessToken, proxyOptions = null) {
   try {
     const response = await proxyAwareFetch(USAGE_URL, {
       method: "GET",
-      headers: buildRiverPilotHeaders({ accessToken: accessToken.trim() }),
+      headers: buildRiverPilotHeaders({ accessToken: accessToken.trim(), contentType: false, accept: "application/json" }),
     }, proxyOptions);
 
     if (response.status === 401 || response.status === 403) {

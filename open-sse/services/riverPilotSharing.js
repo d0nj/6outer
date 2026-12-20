@@ -61,11 +61,11 @@ function riverFetch(accessToken, method, body, proxyOptions) {
   }
   return proxyAwareFetch(RIVER_PILOT_SHARING_URL, {
     method,
-    headers: {
-      ...buildRiverPilotHeaders({ accessToken }),
-      Accept: "application/json",
-      ...(body ? { "Content-Type": "application/json" } : {}),
-    },
+    headers: buildRiverPilotHeaders({
+      accessToken,
+      contentType: Boolean(body),
+      accept: "application/json",
+    }),
     ...(body ? { body: JSON.stringify(body) } : {}),
   }, proxyOptions);
 }

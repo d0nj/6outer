@@ -217,7 +217,7 @@ const OAUTH_TEST_CONFIG = {
     method: "GET",
     authHeader: "Authorization",
     authPrefix: "Bearer ",
-    extraHeaders: { Accept: "*/*", "User-Agent": RIVER_PILOT_USER_AGENT },
+    extraHeaders: { "User-Agent": RIVER_PILOT_USER_AGENT },
     refreshable: true,
   },
 };

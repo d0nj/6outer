@@ -172,7 +172,7 @@ export async function refreshRiverPilotToken(refreshToken, credentials, log) {
         method: "POST",
         headers: {
           "Content-Type": "application/x-www-form-urlencoded",
-          Accept: "application/json",
+          Accept: "*/*",
         },
         body: new URLSearchParams({
           grant_type: "refresh_token",

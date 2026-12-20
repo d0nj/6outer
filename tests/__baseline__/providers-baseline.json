@@ -1389,7 +1389,7 @@
     "forceStream": true,
     "thinkingFormat": "openai-responses",
     "headers": {
-      "User-Agent": "river-pilot/261219-33c0303f"
+      "User-Agent": "river-pilot/261220-e6e841b4"
     },
     "auth": {
       "combined": true,

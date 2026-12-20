@@ -26,7 +26,8 @@ const riverPilot = {
       const callbackError = parsed.searchParams.get("error");
       if (callbackError) throw new Error(parsed.searchParams.get("error_description") || callbackError);
       const iss = parsed.searchParams.get("iss");
-      if (iss && iss !== config.issuer) throw new Error("The sign-in answer came from another issuer. Try again.");
+      if (!iss) throw new Error("The sign-in answer did not name its issuer. Try again.");
+      if (iss !== config.issuer) throw new Error("The sign-in answer came from another issuer. Try again.");
       const callbackState = parsed.searchParams.get("state");
       if (callbackState && state && callbackState !== state) throw new Error("This callback URL belongs to a different sign-in. Start again.");
       authCode = parsed.searchParams.get("code") || authCode;
@@ -43,6 +44,7 @@ const riverPilot = {
       method: "POST",
       headers: {
         "Content-Type": "application/x-www-form-urlencoded",
+        Accept: "*/*",
       },
       body: form,
     });

@@ -1,5 +1,6 @@
 import { RIVER_PILOT_MODELS_URL } from "../config/riverPilot.js";
-import { buildRiverPilotHeaders } from "../shared/riverPilotFingerprint.js";
+import { buildRiverPilotHeaders, rememberRiverPilotModelOwners } from "../shared/riverPilotFingerprint.js";
+import { riverPilotWireFetch } from "../utils/riverPilotWire.js";
 import { refreshProviderCredentials } from "./oauthCredentialManager.js";
 
 const EXCLUDED_OWNERS = new Set(["anthropic", "gemini"]);
@@ -21,7 +22,11 @@ export function normalizeRiverPilotModels(payload) {
     if (!entry || typeof entry !== "object") continue;
     const id = typeof entry.id === "string" ? entry.id.trim() : "";
     if (!id) continue;
-    const owner = String(entry.owned_by || entry.owner || "").toLowerCase();
+    const owner = typeof entry.owned_by === "string"
+      ? entry.owned_by
+      : typeof entry.owner === "string"
+        ? entry.owner
+        : "";
     if (EXCLUDED_OWNERS.has(owner)) continue;
     const reasoning = entry.reasoning;
     const contextLength = entry.context_length || entry.contextLength
@@ -38,20 +43,21 @@ export function normalizeRiverPilotModels(payload) {
     out.push({
       id,
       name: entry.display_name || entry.name || id,
+      ...(owner ? { owner } : {}),
       ...(contextLength ? { contextLength } : {}),
       ...(maxOutputTokens ? { maxOutputTokens } : {}),
       ...(isVL ? { isVL: true } : {}),
       ...(isReasoning ? { isReasoning: true } : {}),
-      ...(Array.isArray(reasoning?.supported_efforts) ? { supportedEfforts: reasoning.supported_efforts } : {}),
+      ...(Array.isArray(reasoning?.supported_efforts) ? { supportedEfforts: [...reasoning.supported_efforts].reverse() } : {}),
     });
   }
   return out;
 }
 
-export async function fetchRiverPilotModels(credentials, { log, onCredentialsRefreshed, fetchImpl = fetch } = {}) {
+export async function fetchRiverPilotModels(credentials, { log, onCredentialsRefreshed, fetchImpl = riverPilotWireFetch } = {}) {
   const request = async (token) => fetchImpl(RIVER_PILOT_MODELS_URL, {
     method: "GET",
-    headers: buildRiverPilotHeaders({ accessToken: token }),
+    headers: buildRiverPilotHeaders({ accessToken: token, contentType: false }),
   });
   let token = credentials?.accessToken || credentials?.apiKey;
   if (!token) return { models: [], warning: "No valid River Pilot token found" };
@@ -69,5 +75,7 @@ export async function fetchRiverPilotModels(credentials, { log, onCredentialsRef
     return { models: [], warning: `River Pilot models request failed: ${response.status} ${text.slice(0, 200)}` };
   }
   const payload = await response.json();
-  return { models: normalizeRiverPilotModels(payload) };
+  const models = normalizeRiverPilotModels(payload);
+  rememberRiverPilotModelOwners(models);
+  return { models };
 }

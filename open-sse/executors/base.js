@@ -100,6 +100,10 @@ export class BaseExecutor {
     return { status: response.status, message: bodyText || `HTTP ${response.status}` };
   }
 
+  async sendUpstreamRequest(url, options, proxyOptions) {
+    return proxyAwareFetch(url, options, proxyOptions);
+  }
+
   async execute({ model, body, stream, credentials, signal, log, proxyOptions = null, providerOverrides = null, directFetch = null, attemptBudget = null, logicalRequestId = null }) {
     const fallbackCount = this.getFallbackCount();
     let lastError = null;
@@ -185,7 +189,7 @@ export class BaseExecutor {
           ...(forceFreshSocketByUrl[urlIndex] ? { ...(proxyOptions || {}), forceFreshSocket: true } : (proxyOptions || {})),
           attemptBudget: budget
         };
-        const response = await proxyAwareFetch(url, {
+        const response = await this.sendUpstreamRequest(url, {
           method: "POST",
           headers,
           body: bodyStr,

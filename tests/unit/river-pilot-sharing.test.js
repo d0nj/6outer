@@ -52,7 +52,6 @@ describe("River Pilot data sharing", () => {
         headers: {
           Authorization: "Bearer test-token",
           Accept: "application/json",
-          "Content-Type": "application/json",
           "User-Agent": RIVER_PILOT_USER_AGENT,
         },
       }),
