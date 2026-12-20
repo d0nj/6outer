@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.11](https://github.com/d0nj/6outer/compare/v0.6.10...v0.6.11) (2026-12-20)
+
+
+### Bug Fixes
+
+* **river-pilot:** align inference wire with River Pilot client ([5c9b01c](https://github.com/d0nj/6outer/commit/5c9b01c16e9899bd17c7fb06dc02d8f4333f9ba0))
+
 ## [0.6.10](https://github.com/d0nj/6outer/compare/v0.6.9...v0.6.10) (2026-12-19)
 
 
